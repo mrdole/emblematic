@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logo Badge</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2230;--mute:#667;--line:#d9dce3;--acc:#0a7cff;--warn:#b25b00;--warnbg:#fff4e5}
+@media (prefers-color-scheme:dark){:root{--bg:#14161b;--card:#1d2027;--ink:#e8eaf0;--mute:#9aa0ad;--line:#333845;--acc:#4ea1ff;--warn:#ffb35c;--warnbg:#3a2a14}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:18px 16px 4px;max-width:1100px;margin:auto}
+h1{margin:0;font-size:22px} header p{margin:4px 0 0;color:var(--mute)}
+main{max-width:1100px;margin:auto;padding:12px 16px 40px;display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:900px){main{grid-template-columns:1fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{margin:0 0 10px;font-size:16px} .card h2 span{color:var(--mute);font-weight:500;margin-right:6px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:26px;text-align:center;color:var(--mute);cursor:pointer}
+.drop.over{border-color:var(--acc);color:var(--acc)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+label{color:var(--mute);font-size:13px}
+select,input[type=number]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink)}
+input[type=number]{width:84px}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.imgs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.imgs figure{margin:0;background:repeating-conic-gradient(#8881 0 25%,#0000 0 50%) 50%/16px 16px;border-radius:8px;padding:6px;text-align:center}
+.imgs img{max-width:100%;max-height:220px} figcaption{font-size:12px;color:var(--mute)}
+.cl{display:grid;grid-template-columns:auto auto 1fr;gap:6px 10px;align-items:center;margin:6px 0}
+.sw{width:26px;height:26px;border-radius:6px;border:1px solid var(--line)}
+input[type=color]{width:44px;height:30px;border:1px solid var(--line);border-radius:6px;padding:0;background:none}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{width:20px;height:20px;border-radius:50%;border:1px solid #8886;cursor:pointer;padding:0}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;margin:8px 0;font-size:14px}
+.err{background:#ffe5e5;color:#a00;border-radius:8px;padding:8px 10px;margin:8px 0}
+#preview svg{width:100%;max-height:360px;background:repeating-conic-gradient(#8881 0 25%,#0000 0 50%) 50%/16px 16px;border-radius:8px}
+.dl{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.dl a{color:var(--acc);text-decoration:none} .dl a.big{font-weight:600}
+details{margin-top:8px} summary{cursor:pointer;color:var(--mute)}
+ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Logo Badge</h1>
+  <p>Turn a logo into a multi-colour PLA badge that presses into a pocket in the bottom of a print.</p>
+</header>
+<main>
+  <section class="card">
+    <h2><span>1</span>Logo</h2>
+    <div id="drop" class="drop">Drop a PNG, JPG or SVG here, or click to choose<input id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg" hidden></div>
+    <div class="row">
+      <label>Colours <select id="k"><option value="0">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <label><input type="checkbox" id="fill" checked> Fill enclosed holes</label>
+    </div>
+    <div id="err1"></div>
+    <div class="imgs hidden" id="imgs">
+      <figure><img id="orig"><figcaption>Your image</figcaption></figure>
+      <figure><img id="sep"><figcaption>What gets printed</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card hidden" id="colours">
+    <h2><span>2</span>Filament colours</h2>
+    <p class="mute">Each colour found in the logo gets a filament. Give two the same colour to merge them. Max 4 (CANVAS lanes).</p>
+    <div id="cls"></div>
+    <div class="row"><label>Backing (the layers behind the face) <select id="backing"></select></label></div>
+  </section>
+
+  <section class="card hidden" id="size">
+    <h2><span>3</span>Size and holder</h2>
+    <div class="row">
+      <label>Holder <select id="holder"></select></label>
+      <input id="hfile" type="file" accept=".stl" class="hidden">
+    </div>
+    <div class="row"><label>Badge width (mm) <input type="number" id="width" value="56" min="10" max="240" step="1"></label>
+      <span class="mute" id="hgt"></span></div>
+    <details><summary>Fit and thickness</summary>
+      <div class="row">
+        <label>Gap per side (mm) <input type="number" id="clear" value="0.15" min="0" max="1" step="0.05"></label>
+        <label>Pocket depth <input type="number" id="depth" value="2.0" min="0.6" max="10" step="0.2"></label>
+        <label>Badge thickness <input type="number" id="thick" value="1.8" min="0.8" max="10" step="0.2"></label>
+      </div>
+      <p class="mute">0.15 mm suits glue. For a press fit without glue, try 0.10. The badge is 0.2 mm thinner than the pocket so the print still stands flat.</p>
+    </details>
+    <div class="row"><button class="primary" id="go">Make the files</button><span id="busy" class="mute"></span></div>
+  </section>
+
+  <section class="card hidden" id="result">
+    <h2><span>4</span>Result</h2>
+    <div id="warns"></div>
+    <div id="preview"></div>
+    <p class="mute">Seen from below, as it looks once pushed in. <span id="dims"></span></p>
+    <div class="dl" id="dl"></div>
+    <details open><summary>How to print</summary>
+      <ol>
+        <li>Open the <b>badge 3MF</b> in OrcaSlicer. Each colour is already a part on its own filament, on the COSMOS AFC printer, PLA, textured PEI.</li>
+        <li>Load the PLA colours in CANVAS. Filament 1, 2, 3… are sent as T0, T1, T2…, so check the lane mapping (Mainsail or <code>bin/printer lanes</code>).</li>
+        <li>The badge prints <b>face down</b> and is mirrored on purpose. Lift it off and push it straight up into the pocket without flipping it.</li>
+        <li>The <b>holder 3MF</b> is PETG (tuned), bottom down, no supports. The pocket ceiling bridges.</li>
+      </ol>
+    </details>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const QUICK = ["#ffffff","#000000","#0a1a2a","#800000","#c8102e","#ff6a00","#ffd100","#00a651","#00d8e0","#1f4fd8","#7a3fbf","#8a8d91"];
+let job = null, palette = [], holders = [];
+
+function err(where, msg){ $(where).innerHTML = msg ? `<div class="err">${msg}</div>` : ""; }
+async function api(url, opts){
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(()=>({detail: r.statusText}));
+  if(!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
+
+// 1. upload / analyze
+const drop = $("#drop"), file = $("#file");
+drop.onclick = () => file.click();
+drop.ondragover = e => {e.preventDefault(); drop.classList.add("over");};
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => {e.preventDefault(); drop.classList.remove("over"); if(e.dataTransfer.files[0]) analyze(e.dataTransfer.files[0]);};
+file.onchange = () => file.files[0] && analyze(file.files[0]);
+$("#k").onchange = () => job && analyze();
+$("#fill").onchange = () => job && analyze();
+
+async function analyze(f){
+  err("#err1");
+  const fd = new FormData();
+  if(f){ fd.append("file", f); $("#orig").src = URL.createObjectURL(f); }
+  else fd.append("job", job);
+  fd.append("k", $("#k").value); fd.append("fill_holes", $("#fill").checked);
+  drop.textContent = "Reading the logo…";
+  try{
+    const j = await api("/api/analyze", {method:"POST", body: fd});
+    job = j.job; palette = j.palette;
+    $("#sep").src = j.preview; $("#imgs").classList.remove("hidden");
+    drop.textContent = "Drop another image to start over";
+    if(j.warnings.length) err("#err1", j.warnings.join("<br>"));
+    window._aspect = j.aspect;
+    drawColours(); showSteps(); updHeight();
+  }catch(e){ drop.textContent = "Drop a PNG, JPG or SVG here, or click to choose"; err("#err1", e.message); }
+}
+
+// 2. colours
+function drawColours(){
+  const box = $("#cls"); box.innerHTML = "";
+  palette.forEach((p, i) => {
+    p.fil = p.fil || p.hex;
+    const row = document.createElement("div"); row.className = "cl";
+    row.innerHTML = `<div class="sw" style="background:${p.hex}" title="found in the logo (${(p.share*100).toFixed(1)}%)"></div>
+      <input type="color" value="${p.fil}">
+      <div class="chips">${QUICK.map(c=>`<button class="chip" style="background:${c}" data-c="${c}" title="${c}"></button>`).join("")}</div>`;
+    const inp = row.querySelector("input");
+    inp.oninput = () => { p.fil = inp.value; fillBacking(); };
+    row.querySelectorAll(".chip").forEach(b => b.onclick = () => { p.fil = b.dataset.c; inp.value = p.fil; fillBacking(); });
+    box.appendChild(row);
+  });
+  fillBacking();
+}
+function uniq(){ const u=[]; palette.forEach(p => { if(!u.includes(p.fil)) u.push(p.fil); }); return u; }
+function fillBacking(){
+  const sel = $("#backing"), cur = sel.value, u = uniq();
+  sel.innerHTML = u.map(c => `<option value="${c}">${c}</option>`).join("");
+  if(u.includes(cur)) sel.value = cur;
+  $("#go").disabled = u.length > 4;
+  $("#busy").textContent = u.length > 4 ? `${u.length} filaments: merge some (max 4)` : "";
+}
+
+// 3. holder
+async function loadHolders(){
+  const j = await api("/api/holders"); holders = j.holders;
+  $("#holder").innerHTML = holders.map(h => `<option value="${h}">${h}</option>`).join("")
+    + `<option value="upload">Upload an STL…</option><option value="none">None (badge only)</option>`;
+}
+$("#holder").onchange = () => { $("#hfile").classList.toggle("hidden", $("#holder").value !== "upload"); };
+$("#hfile").onchange = async () => {
+  const fd = new FormData(); fd.append("file", $("#hfile").files[0]);
+  try{ const j = await api(`/api/jobs/${job}/holder`, {method:"POST", body: fd});
+    $("#busy").textContent = `holder ${j.size.join(" × ")} mm` + (j.watertight ? "" : " (not watertight: the pocket cut may fail)");
+  }catch(e){ $("#busy").textContent = e.message; }
+};
+$("#width").oninput = updHeight;
+function updHeight(){ if(window._aspect) $("#hgt").textContent = `≈ ${($("#width").value*window._aspect).toFixed(0)} mm tall`; }
+function showSteps(){ ["#colours","#size"].forEach(s => $(s).classList.remove("hidden")); }
+
+// 4. build
+$("#go").onclick = async () => {
+  const body = {job, k: +$("#k").value, fill_holes: $("#fill").checked, filaments: palette.map(p=>p.fil),
+    backing: $("#backing").value, width: +$("#width").value, holder: $("#holder").value,
+    clearance: +$("#clear").value, depth: +$("#depth").value, thickness: +$("#thick").value};
+  $("#go").disabled = true; $("#busy").textContent = "Building… (a few seconds)";
+  try{
+    const r = await api("/api/build", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    $("#result").classList.remove("hidden");
+    $("#warns").innerHTML = r.warnings.map(w => `<div class="warn">${w}</div>`).join("");
+    $("#preview").innerHTML = r.preview_svg;
+    $("#dims").textContent = `Badge ${r.badge_size.join(" × ")} mm` + (r.holder_size.length ? `, holder ${r.holder_size.map(v=>v.toFixed(1)).join(" × ")} mm` : "");
+    const link = (f, label, big) => `<a ${big?'class="big"':''} href="/api/jobs/${job}/files/${encodeURIComponent(f)}" download>${label}</a>`;
+    const f = r.files, pick = s => f.find(x => x.endsWith(s));
+    let h = "";
+    if(pick("-badge.3mf")) h += link(pick("-badge.3mf"), `Badge 3MF (${r.filaments.length} colours)`, true);
+    if(pick("-holder.3mf")) h += link(pick("-holder.3mf"), "Holder 3MF (PETG)", true);
+    if(pick("-all.zip")) h += link(pick("-all.zip"), "Everything (3MFs + STLs) as a zip");
+    $("#dl").innerHTML = h;
+    $("#result").scrollIntoView({behavior:"smooth"});
+    $("#busy").textContent = "";
+  }catch(e){ $("#busy").textContent = e.message; }
+  $("#go").disabled = false;
+};
+loadHolders();
+</script>
+</body>
+</html>

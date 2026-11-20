@@ -1,0 +1,12 @@
+numpy==2.5.5
+scipy==1.18.1
+pillow==13.0.0
+shapely==2.2.0
+manifold3d==3.5.5
+trimesh==5.2.1
+networkx==3.7
+rtree==1.4.1
+cairosvg==2.9.1
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
