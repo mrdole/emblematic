@@ -6,6 +6,8 @@ Upload a logo (PNG/JPG/WebP/SVG), map its colours to up to 4 PLA filaments, pick
 - `<name>-holder.3mf`: the holder with a logo-outline pocket (+0.15 mm/side, 2 mm deep) in the bottom, PETG tuned.
 - The STLs and a zip of everything.
 
+The page has two modes (tabs at the top): **Badge + holder** (above) and **Insert for a model** (below, since 2026-11-20).
+
 It is the same scheme as the hand-made BP/OU badges in `../mason-jar-storage` (add_logo.py, add_ou_logo.py), made general.
 
 ## How it works (`app/badge.py`)
@@ -29,6 +31,39 @@ cp "../mason-jar-storage/out/Mason jar storage tall - solid bottom.stl" app/hold
 ```
 Add more holders by dropping a flat-bottomed STL in there (the file name is the menu name), or upload one in the GUI.
 
+## Model mode: an insert for your own model (`app/insert.py`)
+OrcaSlicer has no plugin API, so this lives here and not in the slicer. Upload a logo and a model (STL or 3MF). The app
+exports **the insert only**, as a 3MF with filaments and presets set. **The model is never changed**: you cut the pocket in
+OrcaSlicer (negative part). The model is used to pick a flat face, to place and size the logo (drag it in the face view, or
+type right / up / turn / width), and to check the fit.
+
+- **Faces:** every set of coplanar triangles of 25 mm² or more with room for a 6 mm circle, biggest first (top, bottom,
+  side, angled, "inside floor" = faces up with model above it). Default: the top face when it is roomy, else the roomiest
+  flat face; the logo starts at the centre of the biggest circle that fits.
+- **Warnings:** the logo hangs over the face or comes within 1.2 mm of its edge; the model is thinner than
+  pocket depth + 0.6 mm under the logo (rays cast straight in from the face); the insert is over 246 mm (256 bed, 5 mm margin).
+- **Gap (default 0.15 mm per side)**, with a switch for which way it goes:
+  - *taken from the insert* (default): the insert is 0.15 mm smaller all round, the pocket is the exact logo outline.
+  - *taken from the pocket*: the insert is the exact logo size, the exported pocket shape is 0.15 mm bigger all round.
+- **Optional pocket shape** (checkbox, secondary): `<name>-pocket.svg` (outline at true size, as you look at the face),
+  `<name>-pocket-on-model.stl` (the pocket solid in the model's coordinates, 0.2 mm proud of the face so the cut is clean) and
+  `<name>-model-with-pocket.3mf` (your model plus that solid as an OrcaSlicer **negative part**, PETG preset; Orca does the cut
+  when it slices). In Orca: right-click the model > Add negative part > Load, or open the 3MF.
+
+### Depth modes
+| Mode | What | Prints | Use for |
+|---|---|---|---|
+| **A. Single depth** (default) | one insert height (2.0 mm). Colours only in the 0.6 mm face, backing colour behind | **face down, mirrored**; turn it over into the pocket | flat-colour logos |
+| **B. Depth per colour** | one height per filament (default backing 1.6, others 2.4): stepped relief. Each colour is the top 0.6 mm of its step, on the backing | **face up, not mirrored** | flat-colour logos where parts should stand proud |
+| **C. Greyscale heightmap** | brightness sets the height between lowest (0.8) and tallest (3.0), one filament. "Dark is tall" inverts it. Brightness is stretched to the 1st..99th percentile found inside the logo; grid cell 0.2 mm | **face up, not mirrored** | photos and shaded art |
+
+Mode C writes the chosen layer height (default 0.10 mm) into the 3MF, so Orca shows the process as modified. Use 0.08 to
+0.12 mm: at 0.20 the slopes show stair-steps, and thin layers take 2 to 3 times as long. It warns under 8 height steps.
+A flat-colour logo in mode C only gives a few plateaus (the page says so). `bin/slice` loads its own process preset, so pass
+`-s layer_height=0.1` there.
+
+All inserts: **PLA, textured PEI, COSMOS AFC, 0.20 mm Standard**, flat on the plate, no supports. Filament 1 is the backing.
+
 ## Run / deploy
 ```bash
 deploy-app app logo-badge                        # from this folder: rsync + docker build on CT 220 (~1 min)
@@ -38,6 +73,20 @@ cd app && DATA_DIR=/tmp/lb uv run --with-requirements requirements.txt uvicorn s
 Jobs (uploads + outputs) live in `/data/jobs` on the CT (`/srv/apps/logo-badge/data`) and are deleted after 14 days.
 LAN only, no login.
 
+`./check-model-mode [URL]` (VS Code task "check: logo-badge model mode") runs BP and OU on the Mason jar holder in modes
+A, B and C through the web API and slices every insert with `bin/slice`; files land in `out/model-mode/` (gitignored).
+
 ## Checked 2026-11-20
 BP (4 colours found, mapped to 3) and OU (2) logos: watertight parts, previews read correctly from below,
 and the badge 3MF from the deployed app slices with `bin/slice` (BP 15.7 min, 5.0 g). Not printed yet.
+
+Model mode, same day, against the deployed app (bottom face of the Mason jar pocket holder, 50 mm wide, gap on the insert):
+| Logo | A single 2.0 mm | B 1.6 / 2.4 mm | C heightmap 0.8..3.0 mm at 0.10 |
+|---|---|---|---|
+| BP (3 filaments) | 14 min, 4.2 g | 12 min, 3.9 g | 16 min, 3.7 g |
+| OU (2 filaments) | 12 min, 4.6 g | 8 min, 4.2 g | 11 min, 2.9 g |
+
+All parts watertight, no warnings, model reported 5.08 mm thick. The model-with-pocket 3MF slices too (21.3 g against 21.7 g
+for the plain holder, so the negative part is applied). The page was checked in a browser on the local server (placement
+drag view, all three modes, both warnings). Not printed yet, and not opened in the OrcaSlicer GUI: whether "Add negative
+part > Load" keeps the STL's position is untested, the model-with-pocket 3MF is the sure way.

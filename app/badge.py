@@ -129,7 +129,7 @@ def analyze(im: Image.Image, k: int | None = None, fill_holes: bool = True) -> A
     palette = [("#%02x%02x%02x" % tuple(int(v) for v in np.clip(c[j], 0, 255)), float(frac[j])) for j in order]
     if len(palette) > 4:
         warnings.append(f"{len(palette)} colours found; CANVAS has 4 lanes, so map some to the same filament")
-    return Analysis(a[..., :3], sil, lab2, palette, warnings)
+    return Analysis(rgb.astype(np.uint8), sil, lab2, palette, warnings)   # rgb: see-through pixels are white
 
 
 def preview_png(an: Analysis, colours: list[str] | None = None) -> bytes:
@@ -198,7 +198,8 @@ _NS = ('xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
 
 
 def write_3mf(path: Path, title: str, parts: list, settings: dict):
-    """parts = [(name, trimesh, filament_no)] -> one object with one part each. settings = project_settings."""
+    """parts = [(name, trimesh, filament_no[, subtype])] -> one object with one part each (subtype defaults to
+    normal_part; negative_part is subtracted by OrcaSlicer when it slices). settings = project_settings."""
     U = lambda: str(uuid.uuid4())
 
     def mesh_xml(oid, m):
@@ -209,7 +210,7 @@ def write_3mf(path: Path, title: str, parts: list, settings: dict):
     oid = len(parts) + 1
     sub = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" {_NS}>\n'
            '<metadata name="BambuStudio:3mfVersion">1</metadata>\n<resources>\n'
-           + "\n".join(mesh_xml(i + 1, m) for i, (_, m, _) in enumerate(parts)) + "\n</resources>\n</model>\n")
+           + "\n".join(mesh_xml(i + 1, p[1]) for i, p in enumerate(parts)) + "\n</resources>\n</model>\n")
     comps = "\n".join(f'<component p:path="/3D/Objects/parts.model" objectid="{i + 1}" p:UUID="{U()}" '
                       'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>' for i in range(len(parts)))
     main = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" {_NS}>\n'
@@ -219,9 +220,10 @@ def write_3mf(path: Path, title: str, parts: list, settings: dict):
             f'<resources><object id="{oid}" p:UUID="{U()}" type="model"><components>\n{comps}\n</components></object></resources>\n'
             f'<build p:UUID="{U()}"><item objectid="{oid}" p:UUID="{U()}" transform="1 0 0 0 1 0 0 0 1 128 128 0" printable="1"/></build>\n'
             '</model>\n')
-    pxml = "\n".join(f'<part id="{i + 1}" subtype="normal_part"><metadata key="name" value="{n}"/>'
+    parts = [(*p, "normal_part")[:4] for p in parts]      # optional 4th item: subtype (negative_part, ...)
+    pxml = "\n".join(f'<part id="{i + 1}" subtype="{st}"><metadata key="name" value="{n}"/>'
                      '<metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>'
-                     f'<metadata key="extruder" value="{e}"/></part>' for i, (n, _, e) in enumerate(parts))
+                     f'<metadata key="extruder" value="{e}"/></part>' for i, (n, _, e, st) in enumerate(parts))
     cfg = (f'<?xml version="1.0" encoding="UTF-8"?>\n<config>\n<object id="{oid}"><metadata key="name" value="{title}"/>'
            f'<metadata key="extruder" value="{parts[0][2]}"/>\n{pxml}\n</object>\n'
            '<plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/>'
@@ -265,22 +267,26 @@ class BuildOptions:
     mirror: bool = True           # badge printed face down, pushed straight in
 
 
-def build(an: Analysis, opt: BuildOptions, holder: trimesh.Trimesh | None, outdir: Path, name: str = "logo") -> dict:
-    outdir.mkdir(parents=True, exist_ok=True)
-    warnings = []
-    fil = opt.filaments or [h for h, _ in an.palette]
-    fil = [f.lower() for f in fil]
-    order = []                                    # unique filaments, biggest first
-    for j, f in enumerate(fil):
+def resolve_filaments(an: Analysis, filaments, backing):
+    """-> (fil per palette cluster, unique filaments biggest first, backing)."""
+    fil = [f.lower() for f in (filaments or [h for h, _ in an.palette])]
+    order = []
+    for f in fil:
         if f not in order:
             order.append(f)
     if len(order) > 4:
         raise ValueError("more than 4 filaments: map some colours to the same filament")
-    backing = (opt.backing or order[0]).lower()
+    backing = (backing or order[0]).lower()
     if backing not in order:
         backing = order[0]
+    return fil, order, backing
 
-    H, W = an.labels.shape
+
+def partition(an: Analysis, fil, order, backing, width, mirror, min_feature, inset=0.0, warnings=None):
+    """Trace the logo and split it into one region per filament with no gaps or overlaps, in mm, centred on the
+    centre of its bounding circle. inset > 0 shrinks the outline by that much per side before splitting.
+    -> (exact outline, outline used (shrunk), {filament: region}, everything that isn't backing, filament order)."""
+    warnings = warnings if warnings is not None else []
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         sil = _trace(an.sil, tmp)
@@ -288,10 +294,10 @@ def build(an: Analysis, opt: BuildOptions, holder: trimesh.Trimesh | None, outdi
         traced = {f: _trace(m, tmp) for f, m in masks.items() if f != backing}
 
     x0, y0, x1, y1 = sil.bounds
-    s = opt.width / (x1 - x0)
-    mx = -s if opt.mirror else s
+    s = width / (x1 - x0)
+    mx = -s if mirror else s
 
-    def fix(g):  # px (y down in potrace geojson? potrace geojson is y-up from the bottom) -> mm, mirrored
+    def fix(g):  # potrace geojson is in px, y up from the bottom -> mm, mirrored in x when asked
         return affinity.scale(g, mx, s, origin=(0, 0))
 
     sil = fix(sil)
@@ -299,10 +305,15 @@ def build(an: Analysis, opt: BuildOptions, holder: trimesh.Trimesh | None, outdi
     c = shapely.minimum_bounding_circle(sil).centroid
     sil = affinity.translate(sil, -c.x, -c.y)
     traced = {f: affinity.translate(g, -c.x, -c.y) for f, g in traced.items()}
+    exact = sil
+    if inset > 0:
+        sil = sil.buffer(-inset, **J)
+        if sil.is_empty:
+            raise ValueError("nothing is left of the logo after the gap is taken off: make it bigger or the gap smaller")
 
     # partition: smaller colours first, each clipped to what's left; the backing colour takes the rest
     regions, used = {}, shapely.GeometryCollection()
-    e = opt.min_feature / 2
+    e = min_feature / 2
     for f in sorted(traced, key=lambda f: traced[f].area):
         g = traced[f].intersection(sil).difference(used)
         g = g.buffer(-e, **J).buffer(e, **J).intersection(sil).difference(used)
@@ -313,6 +324,15 @@ def build(an: Analysis, opt: BuildOptions, holder: trimesh.Trimesh | None, outdi
         used = used.union(g)
     regions[backing] = sil.difference(used)
     fil_order = [backing] + [f for f in order if f in regions and f != backing]
+    return exact, sil, regions, used, fil_order
+
+
+def build(an: Analysis, opt: BuildOptions, holder: trimesh.Trimesh | None, outdir: Path, name: str = "logo") -> dict:
+    outdir.mkdir(parents=True, exist_ok=True)
+    warnings = []
+    fil, order, backing = resolve_filaments(an, opt.filaments, opt.backing)
+    _, sil, regions, used, fil_order = partition(an, fil, order, backing, opt.width, opt.mirror, opt.min_feature,
+                                                 warnings=warnings)
 
     parts = []
     for i, f in enumerate(fil_order):

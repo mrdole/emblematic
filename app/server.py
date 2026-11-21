@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
 import badge
+import insert
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR") or ("/data" if Path("/data").is_dir() else HERE / "data"))
@@ -93,9 +94,11 @@ async def analyze(file: UploadFile | None = File(None), job: str = Form(""), k: 
         raise HTTPException(400, f"couldn't read that image: {e}")
     png = badge.preview_png(an)
     h, w = an.sil.shape
+    b64 = lambda data: "data:image/png;base64," + base64.b64encode(data).decode()
     return {"job": job, "name": meta["name"], "palette": [{"hex": c, "share": round(s, 4)} for c, s in an.palette],
-            "warnings": an.warnings, "aspect": round(h / w, 4),
-            "preview": "data:image/png;base64," + base64.b64encode(png).decode()}
+            "warnings": an.warnings, "aspect": round(h / w, 4), "preview": b64(png),
+            "box": {k: round(float(v), 5) for k, v in insert.logo_box(an).items()},
+            "grey": b64(insert.grey_png(an, False)), "grey_inv": b64(insert.grey_png(an, True))}
 
 
 @app.post("/api/jobs/{job}/holder")
@@ -160,6 +163,102 @@ def build(r: BuildReq):
         raise HTTPException(400, str(e))
     res["holder_size"] = [float(v) for v in res.get("holder_size", [])]
     return res
+
+
+# ---------------------------------------------------------------- model mode (insert only)
+
+def _model_path(d: Path):
+    return next((p for p in (d / "model-upload.stl", d / "model-upload.3mf") if p.exists()), None)
+
+
+@app.post("/api/jobs/{job}/model")
+async def upload_model(job: str, file: UploadFile = File(...)):
+    d = _job(job)
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in (".stl", ".3mf"):
+        raise HTTPException(400, "the model must be an STL or a 3MF")
+    data = await file.read()
+    if len(data) > MAX_UPLOAD * 4:
+        raise HTTPException(413, "model too big (100 MB max)")
+    for old in (d / "model-upload.stl", d / "model-upload.3mf"):
+        old.unlink(missing_ok=True)
+    p = d / f"model-upload{ext}"
+    p.write_bytes(data)
+    try:
+        m = insert.load_model(p)
+        fs = insert.faces(m)
+    except ValueError as e:
+        p.unlink(missing_ok=True)
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        p.unlink(missing_ok=True)
+        raise HTTPException(400, f"couldn't read that model: {e}")
+    return {"name": Path(file.filename).stem, "size": [round(float(v), 1) for v in m.extents],
+            "watertight": bool(m.is_watertight), "faces": insert.faces_json(fs), "default": insert.default_face(fs)}
+
+
+class InsertReq(BaseModel):
+    job: str
+    k: int = 0
+    fill_holes: bool = True
+    filaments: list[str]
+    backing: str | None = None
+    width: float = 40
+    mode: str = "a"
+    height: float = 2.0
+    heights: dict[str, float] = {}
+    min_h: float = 0.8
+    max_h: float = 3.0
+    invert: bool = False
+    layer: float = 0.10
+    relief_colour: str = "#ffffff"
+    clearance: float = 0.15
+    clearance_on: str = "insert"
+    pocket_depth: float = 2.0
+    use_model: bool = True
+    face: int | None = None
+    dx: float = 0
+    dy: float = 0
+    rot: float = 0
+    export_pocket: bool = True
+    name: str | None = None
+
+
+@app.post("/api/insert")
+def build_insert(r: InsertReq):
+    d = _job(r.job)
+    hx = lambda c: bool(re.fullmatch(r"#[0-9a-fA-F]{6}", c))
+    checks = [(r.width, 8, insert.BED, "width"), (r.clearance, 0, 1, "gap"), (r.pocket_depth, 0.2, 20, "pocket depth"),
+              (r.height, 0.4, 20, "insert height"), (r.min_h, 0.4, 20, "lowest height"), (r.max_h, 0.6, 20, "tallest height"),
+              (r.layer, 0.04, 0.32, "layer height"), (r.rot, -360, 360, "rotation")]
+    checks += [(v, 0.4, 20, f"height of {c}") for c, v in r.heights.items()]
+    for v, lo, hi, what in checks:
+        if not lo <= v <= hi:
+            raise HTTPException(400, f"{what} must be between {lo} and {hi}")
+    if r.mode not in ("a", "b", "c") or r.clearance_on not in ("insert", "pocket"):
+        raise HTTPException(400, "unknown depth mode or gap side")
+    if not all(hx(f) for f in [*r.filaments, *r.heights, r.relief_colour]):
+        raise HTTPException(400, "colours must be #rrggbb")
+    meta, an = _analysis(d, r.k or None, r.fill_holes)
+    if len(r.filaments) != len(an.palette):
+        raise HTTPException(400, "colour list doesn't match the analysis; analyze again")
+    model = None
+    if r.use_model:
+        mp = _model_path(d)
+        if mp is None:
+            raise HTTPException(400, "upload a model first (or switch the model off)")
+        model = insert.load_model(mp)
+    out = d / "out"
+    shutil.rmtree(out, ignore_errors=True)
+    opt = insert.InsertOptions(
+        width=r.width, filaments=r.filaments, backing=r.backing, mode=r.mode, height=r.height,
+        heights={k.lower(): v for k, v in r.heights.items()}, min_h=r.min_h, max_h=r.max_h, invert=r.invert, layer=r.layer,
+        relief_colour=r.relief_colour, clearance=r.clearance, clearance_on=r.clearance_on, pocket_depth=r.pocket_depth,
+        face_id=r.face, dx=r.dx, dy=r.dy, rot=r.rot, export_pocket=r.export_pocket)
+    try:
+        return insert.build(an, opt, model, out, _slug(r.name or meta["name"]))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/jobs/{job}/files/{fname}")

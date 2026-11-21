@@ -40,12 +40,26 @@ input[type=color]{width:44px;height:30px;border:1px solid var(--line);border-rad
 details{margin-top:8px} summary{cursor:pointer;color:var(--mute)}
 ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
 .hidden{display:none}
+.tabs{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:10px}
+.tabs button{border:0;border-radius:0;background:var(--card);padding:8px 14px}
+.tabs button.on{background:var(--acc);color:#fff;font-weight:600}
+.modes{display:grid;gap:8px;margin:8px 0}
+@media(min-width:560px){.modes{grid-template-columns:1fr 1fr 1fr}}
+.modes label{border:1px solid var(--line);border-radius:9px;padding:9px 10px;cursor:pointer;color:var(--ink);font-size:14px;display:block}
+.modes label.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.modes b{display:block} .modes small{color:var(--mute);display:block;margin-top:3px}
+#place{width:100%;max-height:380px;border-radius:8px;background:repeating-conic-gradient(#8881 0 25%,#0000 0 50%) 50%/16px 16px;touch-action:none}
+#place image{cursor:grab}
+.note{background:#8881;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:14px}
+.hrow{display:flex;gap:8px;align-items:center;margin:4px 0}
+select{max-width:100%}
 </style>
 </head>
 <body>
 <header>
   <h1>Logo Badge</h1>
-  <p>Turn a logo into a multi-colour PLA badge that presses into a pocket in the bottom of a print.</p>
+  <p id="lead">Turn a logo into a multi-colour PLA badge that presses into a pocket in the bottom of a print.</p>
+  <div class="tabs" id="tabs"><button data-m="badge" class="on">Badge + holder</button><button data-m="model">Insert for a model</button></div>
 </header>
 <main>
   <section class="card">
@@ -67,6 +81,7 @@ ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
     <p class="mute">Each colour found in the logo gets a filament. Give two the same colour to merge them. Max 4 (CANVAS lanes).</p>
     <div id="cls"></div>
     <div class="row"><label>Backing (the layers behind the face) <select id="backing"></select></label></div>
+    <p class="mute hidden" id="cnote">The greyscale heightmap prints in one filament, so this mapping is not used. Pick the filament colour under Depth.</p>
   </section>
 
   <section class="card hidden" id="size">
@@ -88,14 +103,80 @@ ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
     <div class="row"><button class="primary" id="go">Make the files</button><span id="busy" class="mute"></span></div>
   </section>
 
+  <section class="card hidden" id="model">
+    <h2><span>3</span>Model and placement</h2>
+    <p class="mute">Your model is only used to size and place the insert and to check the fit. It is not changed: OrcaSlicer cuts the pocket.</p>
+    <div id="mdrop" class="drop">Drop the model (STL or 3MF) here, or click to choose<input id="mfile" type="file" accept=".stl,.3mf" hidden></div>
+    <div class="row"><label><input type="checkbox" id="nomodel"> No model: just make the insert</label><span class="mute" id="minfo"></span></div>
+    <div id="placing" class="hidden">
+      <div class="row"><label>Face <select id="face"></select></label></div>
+      <svg id="place" xmlns="http://www.w3.org/2000/svg"></svg>
+      <p class="mute">Looking straight at the face. Drag the logo, or type the numbers. Right and up are as you see them here.</p>
+    </div>
+    <div class="row">
+      <label>Logo width (mm) <input type="number" id="mwidth" value="40" min="8" max="246" step="1"></label>
+      <span class="mute" id="mhgt"></span>
+    </div>
+    <div class="row" id="posrow">
+      <label>Right (mm) <input type="number" id="dx" value="0" step="0.5"></label>
+      <label>Up (mm) <input type="number" id="dy" value="0" step="0.5"></label>
+      <label>Turn (°) <input type="number" id="rot" value="0" step="5" min="-360" max="360"></label>
+      <button id="centre">Centre</button>
+    </div>
+  </section>
+
+  <section class="card hidden" id="idepth">
+    <h2><span>4</span>Depth</h2>
+    <div class="modes" id="modes">
+      <label class="on"><input type="radio" name="dm" value="a" checked> <b>A. Single depth</b><small>One height for the whole logo. Colours only in the face layers. Best for flat-colour logos.</small></label>
+      <label><input type="radio" name="dm" value="b"> <b>B. Depth per colour</b><small>One height per colour: stepped relief. Flat-colour logos where some parts should stand proud.</small></label>
+      <label><input type="radio" name="dm" value="c"> <b>C. Greyscale heightmap</b><small>Brightness sets the height, one filament. For photos and shaded art.</small></label>
+    </div>
+    <div id="dm-a">
+      <div class="row"><label>Insert height (mm) <input type="number" id="iheight" value="2.0" min="0.4" max="20" step="0.2"></label></div>
+      <p class="mute">Prints <b>face down and mirrored</b>: the face comes off the plate smooth, and only the first 0.6 mm changes colour. Turn it over into the pocket.</p>
+    </div>
+    <div id="dm-b" class="hidden">
+      <div id="bheights"></div>
+      <p class="mute">Prints <b>face up, not mirrored</b>. Each colour is the top 0.6 mm of its step, on top of the backing colour. Heights are measured from the back of the insert.</p>
+    </div>
+    <div id="dm-c" class="hidden">
+      <div class="row">
+        <label>Lowest (mm) <input type="number" id="minh" value="0.8" min="0.4" max="20" step="0.1"></label>
+        <label>Tallest (mm) <input type="number" id="maxh" value="3.0" min="0.6" max="20" step="0.1"></label>
+        <label><input type="checkbox" id="invert"> Dark is tall</label>
+      </div>
+      <div class="row">
+        <label>Layer height <select id="layer"><option>0.08</option><option selected>0.10</option><option>0.12</option><option>0.16</option><option>0.20</option></select></label>
+        <label>Filament <input type="color" id="rcol" value="#ffffff"></label>
+      </div>
+      <div class="note" id="chint"></div>
+      <p class="mute">Prints <b>face up, not mirrored</b>, in one filament. Bright is tall unless you tick "Dark is tall". Lowest is the thickness at the darkest point, so the insert never gets thinner than that.</p>
+    </div>
+    <h2 style="margin-top:14px">Fit</h2>
+    <div class="row">
+      <label>Gap per side (mm) <input type="number" id="iclear" value="0.15" min="0" max="1" step="0.05"></label>
+      <label>taken from <select id="cside">
+        <option value="insert">the insert: it is made smaller, the pocket is the exact logo outline</option>
+        <option value="pocket">the pocket: it is made bigger, the insert is the exact logo size</option></select></label>
+    </div>
+    <p class="mute" id="cexp"></p>
+    <div class="row">
+      <label>Pocket depth (mm) <input type="number" id="pdepth" value="2.0" min="0.2" max="20" step="0.1"></label>
+      <label><input type="checkbox" id="expocket" checked> Also export the pocket shape</label>
+    </div>
+    <p class="mute">Pocket depth is what you will cut in OrcaSlicer. It is used for the "model too thin" check and for the optional pocket shape (SVG outline, STL placed on your model, and your model with the pocket as a negative part).</p>
+    <div class="row"><button class="primary" id="igo">Make the insert</button><span id="ibusy" class="mute"></span></div>
+  </section>
+
   <section class="card hidden" id="result">
-    <h2><span>4</span>Result</h2>
+    <h2><span id="rnum">4</span>Result</h2>
     <div id="warns"></div>
     <div id="preview"></div>
-    <p class="mute">Seen from below, as it looks once pushed in. <span id="dims"></span></p>
+    <p class="mute"><span id="seen">Seen from below, as it looks once pushed in.</span> <span id="dims"></span></p>
     <div class="dl" id="dl"></div>
     <details open><summary>How to print</summary>
-      <ol>
+      <ol id="howto">
         <li>Open the <b>badge 3MF</b> in OrcaSlicer. Each colour is already a part on its own filament, on the COSMOS AFC printer, PLA, textured PEI.</li>
         <li>Load the PLA colours in CANVAS. Filament 1, 2, 3… are sent as T0, T1, T2…, so check the lane mapping (Mainsail or <code>bin/printer lanes</code>).</li>
         <li>The badge prints <b>face down</b> and is mirrored on purpose. Lift it off and push it straight up into the pocket without flipping it.</li>
@@ -108,6 +189,7 @@ ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
 const $ = s => document.querySelector(s);
 const QUICK = ["#ffffff","#000000","#0a1a2a","#800000","#c8102e","#ff6a00","#ffd100","#00a651","#00d8e0","#1f4fd8","#7a3fbf","#8a8d91"];
 let job = null, palette = [], holders = [];
+let appMode = "badge", model = null, grey = null, pdTouched = false, bh = {};   // model mode
 
 function err(where, msg){ $(where).innerHTML = msg ? `<div class="err">${msg}</div>` : ""; }
 async function api(url, opts){
@@ -140,7 +222,8 @@ async function analyze(f){
     $("#sep").src = j.preview; $("#imgs").classList.remove("hidden");
     drop.textContent = "Drop another image to start over";
     if(j.warnings.length) err("#err1", j.warnings.join("<br>"));
-    window._aspect = j.aspect;
+    window._aspect = j.aspect; window._box = j.box; grey = {norm: j.grey, inv: j.grey_inv};
+    if(f){ model = null; mdrop.textContent = "Drop the model (STL or 3MF) here, or click to choose"; $("#minfo").textContent = ""; }
     drawColours(); showSteps(); updHeight();
   }catch(e){ drop.textContent = "Drop a PNG, JPG or SVG here, or click to choose"; err("#err1", e.message); }
 }
@@ -168,6 +251,8 @@ function fillBacking(){
   if(u.includes(cur)) sel.value = cur;
   $("#go").disabled = u.length > 4;
   $("#busy").textContent = u.length > 4 ? `${u.length} filaments: merge some (max 4)` : "";
+  $("#igo").disabled = u.length > 4 && dm() !== "c"; $("#ibusy").textContent = $("#igo").disabled ? $("#busy").textContent : "";
+  if(appMode === "model"){ drawHeights(); updDepth(); }
 }
 
 // 3. holder
@@ -185,7 +270,7 @@ $("#hfile").onchange = async () => {
 };
 $("#width").oninput = updHeight;
 function updHeight(){ if(window._aspect) $("#hgt").textContent = `≈ ${($("#width").value*window._aspect).toFixed(0)} mm tall`; }
-function showSteps(){ ["#colours","#size"].forEach(s => $(s).classList.remove("hidden")); }
+
 
 // 4. build
 $("#go").onclick = async () => {
@@ -212,6 +297,160 @@ $("#go").onclick = async () => {
   $("#go").disabled = false;
 };
 loadHolders();
+
+// ================= model mode: insert only =================
+const HOWTO_BADGE = $("#howto").innerHTML, LEAD_BADGE = $("#lead").textContent;
+const dm = () => document.querySelector("input[name=dm]:checked").value;
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  appMode = b.dataset.m;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  $("#lead").textContent = appMode === "badge" ? LEAD_BADGE
+    : "Size and place a logo insert on your own model. You get the insert only, as a 3MF with filaments and presets set; OrcaSlicer cuts the pocket.";
+  $("#result").classList.add("hidden"); $("#rnum").textContent = appMode === "badge" ? 4 : 5;
+  if(appMode === "badge") $("#howto").innerHTML = HOWTO_BADGE, $("#seen").textContent = "Seen from below, as it looks once pushed in.";
+  showSteps();
+});
+function showSteps(){
+  const has = !!job;
+  $("#colours").classList.toggle("hidden", !has);
+  $("#size").classList.toggle("hidden", !has || appMode !== "badge");
+  $("#model").classList.toggle("hidden", !has || appMode !== "model");
+  $("#idepth").classList.toggle("hidden", !has || appMode !== "model");
+  if(has && appMode === "model"){ drawHeights(); updDepth(); drawPlace(); }
+  $("#cnote").classList.toggle("hidden", !(appMode === "model" && dm() === "c"));
+}
+
+// model upload
+const mdrop = $("#mdrop"), mfile = $("#mfile");
+mdrop.onclick = () => mfile.click();
+mdrop.ondragover = e => {e.preventDefault(); mdrop.classList.add("over");};
+mdrop.ondragleave = () => mdrop.classList.remove("over");
+mdrop.ondrop = e => {e.preventDefault(); mdrop.classList.remove("over"); if(e.dataTransfer.files[0]) sendModel(e.dataTransfer.files[0]);};
+mfile.onchange = () => mfile.files[0] && sendModel(mfile.files[0]);
+async function sendModel(f){
+  const fd = new FormData(); fd.append("file", f);
+  mdrop.textContent = "Reading the model…"; $("#minfo").textContent = "";
+  try{
+    model = await api(`/api/jobs/${job}/model`, {method:"POST", body: fd});
+    mdrop.textContent = `${f.name}: drop another to replace it`;
+    $("#minfo").textContent = `${model.size.join(" × ")} mm` + (model.watertight ? "" : " (not watertight: the thickness check may be off)");
+    const lbl = k => ({top:"Top", bottom:"Bottom (on the plate)", side:"Side", angled:"Angled", "inner floor":"Inside floor (faces up)"})[k] || k;
+    $("#face").innerHTML = model.faces.map(a => `<option value="${a.id}">${lbl(a.kind)}${a.kind==="side"||a.kind==="angled" ? "" : `, z ${a.z}`}: ${a.area} mm², room for ⌀${(2*a.inradius).toFixed(0)} mm</option>`).join("");
+    $("#face").value = model.default; $("#nomodel").checked = false;
+    faceChanged(true);
+  }catch(e){ model = null; mdrop.textContent = "Drop the model (STL or 3MF) here, or click to choose"; $("#minfo").textContent = e.message; drawPlace(); }
+}
+const curFace = () => model && model.faces.find(a => a.id == $("#face").value);
+function faceChanged(resize){
+  const a = curFace(); if(!a) return;
+  $("#dx").value = 0; $("#dy").value = 0;
+  if(resize) $("#mwidth").value = Math.max(8, Math.min(60, Math.floor(2 * a.inradius * 0.7)));
+  drawPlace();
+}
+$("#face").onchange = () => faceChanged(true);
+$("#nomodel").onchange = drawPlace;
+$("#centre").onclick = () => { $("#dx").value = 0; $("#dy").value = 0; $("#rot").value = 0; drawPlace(); };
+["#mwidth","#dx","#dy","#rot"].forEach(s => $(s).oninput = drawPlace);
+
+function drawPlace(){
+  const a = curFace(), on = !!a && !$("#nomodel").checked, w = +$("#mwidth").value || 40;
+  $("#placing").classList.toggle("hidden", !on); $("#posrow").classList.toggle("hidden", !on);
+  if(window._aspect && window._box){ const b = window._box; $("#mhgt").textContent = `≈ ${(w * window._aspect * (b.y1-b.y0)/(b.x1-b.x0)).toFixed(0)} mm tall`; }
+  if(!on || !window._box) return;
+  const b = window._box, W = w / (b.x1 - b.x0), H = W * window._aspect;
+  const px = a.centre[0] + (+$("#dx").value || 0), py = -(a.centre[1] + (+$("#dy").value || 0)), rot = +$("#rot").value || 0;
+  const [x, y, bw, bh2] = a.bbox, m = 3;
+  const img = dm() === "c" ? ($("#invert").checked ? grey.inv : grey.norm) : $("#sep").src;
+  const sv = $("#place");
+  sv.setAttribute("viewBox", `${x-m} ${y-m} ${bw+2*m} ${bh2+2*m}`);
+  sv.innerHTML = `<path d="${a.path}" fill="#4a4d55" fill-rule="evenodd"/>
+    <circle cx="${a.centre[0]}" cy="${-a.centre[1]}" r="${Math.max(bw,bh2)/200}" fill="#fff8"/>
+    <image href="${img}" x="${px - b.cx*W}" y="${py - b.cy*H}" width="${W}" height="${H}" preserveAspectRatio="none" transform="rotate(${-rot} ${px} ${py})"/>`;
+}
+// drag the logo
+(() => {
+  const sv = $("#place"); let d0 = null;
+  const pt = e => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(sv.getScreenCTM().inverse()); return [p.x, p.y]; };
+  sv.addEventListener("pointerdown", e => { if(e.target.tagName !== "image") return; d0 = {p: pt(e), dx: +$("#dx").value || 0, dy: +$("#dy").value || 0}; sv.setPointerCapture(e.pointerId); });
+  sv.addEventListener("pointermove", e => { if(!d0) return; const p = pt(e);
+    $("#dx").value = (d0.dx + p[0] - d0.p[0]).toFixed(1); $("#dy").value = (d0.dy - (p[1] - d0.p[1])).toFixed(1); drawPlace(); });
+  ["pointerup","pointercancel"].forEach(n => sv.addEventListener(n, () => d0 = null));
+})();
+
+// depth modes
+document.querySelectorAll("input[name=dm]").forEach(r => r.onchange = () => {
+  document.querySelectorAll("#modes label").forEach(l => l.classList.toggle("on", l.contains(r) ? r.checked : l.querySelector("input").checked));
+  ["a","b","c"].forEach(k => $("#dm-"+k).classList.toggle("hidden", dm() !== k));
+  $("#cnote").classList.toggle("hidden", dm() !== "c");
+  pdTouched = false; updDepth(); drawPlace(); fillBacking();
+});
+function drawHeights(){
+  const u = uniq(), back = $("#backing").value, box = $("#bheights");
+  box.innerHTML = u.map(c => { if(bh[c] == null) bh[c] = c === back ? 1.6 : 2.4;
+    return `<div class="hrow"><div class="sw" style="background:${c}"></div><input type="number" data-c="${c}" value="${bh[c]}" min="0.4" max="20" step="0.2"> mm <span class="mute">${c === back ? "backing" : ""}</span></div>`; }).join("");
+  box.querySelectorAll("input").forEach(i => i.oninput = () => { bh[i.dataset.c] = +i.value; updDepth(); });
+}
+function updDepth(){
+  const m = dm(), c = +$("#iclear").value, side = $("#cside").value;
+  if(!pdTouched){
+    const v = m === "a" ? +$("#iheight").value : m === "b" ? Math.min(...uniq().map(c => bh[c] ?? 2)) : +$("#minh").value;
+    $("#pdepth").value = (+v).toFixed(2).replace(/0$/, "");
+  }
+  $("#cexp").innerHTML = side === "insert"
+    ? `The insert comes out <b>${c.toFixed(2)} mm smaller on every side</b> than the logo outline. Cut the pocket in OrcaSlicer with the exact outline (the pocket SVG / STL here is that exact outline) and the insert drops in with a ${c.toFixed(2)} mm gap. 0.15 suits glue, 0.10 a press fit.`
+    : `The insert is the <b>exact logo size</b>. The pocket shape exported here is <b>${c.toFixed(2)} mm bigger on every side</b>. Use this when you cut the pocket with the exported shape and want the insert at the full size you typed.`;
+  const steps = (+$("#maxh").value - +$("#minh").value) / +$("#layer").value;
+  $("#chint").innerHTML = `${Math.max(0, steps).toFixed(0)} height steps at ${$("#layer").value} mm layers. `
+    + `Use 0.08 to 0.12 mm layers for a relief: at 0.20 the slopes show stair-steps. Thin layers take 2 to 3 times as long. `
+    + `The layer height is written into the 3MF, so OrcaSlicer shows the process as modified.`
+    + (palette.length <= 3 ? `<br>This looks like a flat-colour logo: a heightmap only gives it a few flat plateaus. A or B suits it better.` : "");
+}
+["#iheight","#minh","#maxh","#layer","#iclear","#cside"].forEach(s => $(s).addEventListener("input", updDepth));
+$("#cside").onchange = updDepth; $("#layer").onchange = updDepth;
+$("#invert").onchange = drawPlace;
+$("#pdepth").oninput = () => pdTouched = true;
+$("#backing").addEventListener("change", () => { if(appMode === "model"){ drawHeights(); updDepth(); } });
+
+$("#igo").onclick = async () => {
+  const useModel = !!model && !$("#nomodel").checked;
+  if(!model && !$("#nomodel").checked){ $("#ibusy").textContent = "Drop a model in step 3, or tick “No model”."; return; }
+  const body = {job, k: +$("#k").value, fill_holes: $("#fill").checked, filaments: palette.map(p=>p.fil), backing: $("#backing").value,
+    width: +$("#mwidth").value, mode: dm(), height: +$("#iheight").value, heights: Object.fromEntries(uniq().map(c => [c, bh[c] ?? 2])),
+    min_h: +$("#minh").value, max_h: +$("#maxh").value, invert: $("#invert").checked, layer: +$("#layer").value, relief_colour: $("#rcol").value,
+    clearance: +$("#iclear").value, clearance_on: $("#cside").value, pocket_depth: +$("#pdepth").value, use_model: useModel,
+    face: useModel ? +$("#face").value : null, dx: +$("#dx").value || 0, dy: +$("#dy").value || 0, rot: +$("#rot").value || 0,
+    export_pocket: $("#expocket").checked};
+  $("#igo").disabled = true; $("#ibusy").textContent = "Building… (a few seconds)";
+  try{
+    const r = await api("/api/insert", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    $("#result").classList.remove("hidden");
+    $("#warns").innerHTML = r.warnings.map(w => `<div class="warn">${w}</div>`).join("") + r.notes.map(w => `<div class="note">${w}</div>`).join("");
+    $("#preview").innerHTML = r.preview_svg;
+    $("#seen").textContent = useModel ? "Looking at the face, insert in place. Red dashes: the pocket to cut." : "The insert as it looks in place. Red dashes: the pocket to cut.";
+    const s = r.insert_size;
+    $("#dims").textContent = `Insert ${s[0]} × ${s[1]} × ${s[2]} mm, pocket ${r.pocket_depth} mm deep.`
+      + (r.model_thickness != null ? ` Model is ${r.model_thickness} mm thick there.` : "")
+      + (r.edge_gap != null ? ` Nearest edge ${r.edge_gap} mm.` : "");
+    const link = (f, label, big) => `<a ${big?'class="big"':''} href="/api/jobs/${job}/files/${encodeURIComponent(f)}" download>${label}</a>`;
+    const pick = e => r.files.find(x => x.endsWith(e));
+    let h = link(pick("-insert.3mf"), `Insert 3MF (${r.filaments.length} filament${r.filaments.length>1?"s":""}, PLA, presets set)`, true);
+    if(pick("-model-with-pocket.3mf")) h += link(pick("-model-with-pocket.3mf"), "Optional: your model with the pocket as a negative part (3MF, PETG preset)");
+    if(pick("-pocket-on-model.stl")) h += link(pick("-pocket-on-model.stl"), "Optional: pocket shape as an STL, in your model's coordinates");
+    if(pick("-pocket.svg")) h += link(pick("-pocket.svg"), "Optional: pocket outline as an SVG, true size");
+    h += link(pick("-all.zip"), "Everything as a zip");
+    $("#dl").innerHTML = h;
+    const turn = r.mirrored
+      ? "It prints <b>face down</b> and is mirrored on purpose. Lift it off, turn it over and press it into the pocket: the plate side is the face."
+      : "It prints <b>face up</b>, not mirrored. The flat back goes into the pocket.";
+    $("#howto").innerHTML = `<li>Open the <b>insert 3MF</b> in OrcaSlicer: COSMOS AFC printer, PLA, textured PEI` + (r.mode === "c" ? `, ${$("#layer").value} mm layers` : ", 0.20 mm") + `; each colour is a part on its own filament.</li>
+      <li>${turn}</li>
+      <li>Load the PLA colours in CANVAS. Filament 1, 2, 3… are sent as T0, T1, T2…, so check the lane mapping.</li>
+      <li><b>Pocket:</b> open your model in OrcaSlicer, right-click it, <i>Add negative part</i>, and load the pocket STL (it is already in the model's coordinates; if Orca recentres it, use the “model with pocket” 3MF, where it is in place). Or use the SVG with Orca's SVG tool set to cut, ${r.pocket_depth} mm deep.</li>`;
+    $("#result").scrollIntoView({behavior:"smooth"});
+    $("#ibusy").textContent = "";
+  }catch(e){ $("#ibusy").textContent = e.message; }
+  $("#igo").disabled = false;
+};
 </script>
 </body>
 </html>

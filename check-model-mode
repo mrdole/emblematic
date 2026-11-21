@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Check the logo-badge "model" mode end to end: BP and OU logos on the Mason jar holder, depth modes A, B and C,
+through the web API, then slice every insert 3MF (and one model-with-pocket 3MF) with bin/slice.
+
+  ./check-model-mode [URL]        default http://logo-badge.apps.lan  (local: http://localhost:8099)
+
+Writes to out/model-mode/ (gitignored). Exits 1 when anything fails. Never touches the printer.
+"""
+import json, subprocess, sys, urllib.request, uuid
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+URL = (sys.argv[1] if len(sys.argv) > 1 else "http://logo-badge.apps.lan").rstrip("/")
+OUT = HERE / "out" / "model-mode"
+MODEL = ROOT / "projects/mason-jar-storage/out/Mason jar storage pocket - solid bottom.stl"
+LOGOS = {"bp": (ROOT / "projects/bp-logo/bp-logo.png", ["#00d8e0", "#0a1a2a", "#00d8e0", "#ffffff"]),
+         "ou": (ROOT / "projects/ou-logo/ou-logo.svg", ["#800000", "#ffffff"])}
+
+
+def post_file(path, url, fields=None):
+    b = uuid.uuid4().hex
+    body = b""
+    for k, v in (fields or {}).items():
+        body += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    body += (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{path.name}"\r\n'
+             "Content-Type: application/octet-stream\r\n\r\n").encode() + path.read_bytes() + f"\r\n--{b}--\r\n".encode()
+    r = urllib.request.Request(url, body, {"Content-Type": f"multipart/form-data; boundary={b}"})
+    return json.load(urllib.request.urlopen(r, timeout=120))
+
+
+def post_json(url, data):
+    r = urllib.request.Request(url, json.dumps(data).encode(), {"Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(r, timeout=180))
+
+
+def slice_(f, args):
+    r = subprocess.run([str(ROOT / "bin/slice"), str(f), *args, "-o", str(f.parent / "slice")], capture_output=True, text=True)
+    est = [l for l in r.stdout.splitlines() if l.startswith("estimate")]
+    return (r.returncode == 0 and bool(est)), (est[0] if est else (r.stdout + r.stderr)[-300:])
+
+
+bad = 0
+for name, (logo, fils) in LOGOS.items():
+    a = post_file(logo, f"{URL}/api/analyze", {"k": 0, "fill_holes": "true"})
+    job, pal = a["job"], [p["hex"] for p in a["palette"]]
+    assert len(pal) == len(fils), f"{name}: palette changed: {pal}"
+    m = post_file(MODEL, f"{URL}/api/jobs/{job}/model")
+    face = next(f for f in m["faces"] if f["kind"] == "bottom")
+    uniq = list(dict.fromkeys(fils))
+    for mode in "abc":
+        req = {"job": job, "filaments": fils, "backing": uniq[0], "width": 50, "mode": mode, "face": face["id"],
+               "heights": {c: (1.6 if c == uniq[0] else 2.4) for c in uniq},
+               "pocket_depth": {"a": 2.0, "b": 1.6, "c": 0.8}[mode]}
+        r = post_json(f"{URL}/api/insert", req)
+        d = OUT / f"{name}-{mode}"
+        d.mkdir(parents=True, exist_ok=True)
+        for f in r["files"]:
+            if f.endswith((".3mf", ".svg")) or f.endswith("-pocket-on-model.stl"):
+                urllib.request.urlretrieve(f"{URL}/api/jobs/{job}/files/{f}", d / f)
+        (d / "preview.svg").write_text(r["preview_svg"])
+        n = len(r["filaments"])
+        args = sum((["-f", "PLA"] for _ in range(n)), []) + ["-c", ",".join(r["filaments"])]
+        if mode == "c":
+            args += ["-s", "layer_height=0.1"]
+        ok, est = slice_(next(d.glob("*-insert.3mf")), args)
+        ok = ok and not r["warnings"]
+        bad += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} {name} {mode}: insert {r['insert_size']} mm, {n} filament(s), mirrored={r['mirrored']}, "
+              f"edge {r.get('edge_gap')} mm, model {r.get('model_thickness')} mm thick; {est}; warnings {r['warnings']}")
+        if name == "ou" and mode == "a":
+            ok, est = slice_(next(d.glob("*-model-with-pocket.3mf")), ["-f", "PETG"])
+            bad += not ok
+            print(f"{'ok  ' if ok else 'FAIL'} ou a: model with the pocket as a negative part; {est}")
+print("FAILED" if bad else f"all good; files in {OUT}")
+sys.exit(1 if bad else 0)
