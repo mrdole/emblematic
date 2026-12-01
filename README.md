@@ -1,6 +1,11 @@
-# logo-badge: web GUI for multi-colour logo badges
+# Emblematic: multi-colour logo badges and inserts for 3D printing
 
-**http://logo-badge.apps.lan/** (or http://apps.lan:8102/), on the apps host (CT 220, `~/Projects/home-network/tools/apps/`).
+Upload a logo, get a print-ready multi-colour OrcaSlicer 3MF. A web app (FastAPI + three.js).
+
+**Live (LAN): http://emblematic.apps.lan/** (or http://apps.lan:8105/), on the apps host (CT 220, `~/Projects/home-network/tools/apps/`).
+Was **logo-badge** inside `~/Projects/3d-printing/projects/logo-badge` until 2026-12-01 (history kept here);
+the old deploy http://logo-badge.apps.lan/ (:8102) still runs until it's removed.
+
 Upload a logo (PNG/JPG/WebP/SVG), map its colours to up to 4 PLA filaments, pick a size and a holder, and download:
 - `<name>-badge.3mf`: one object, one part per colour, each on its own filament, with presets (COSMOS AFC, PLA, 0.20 mm Standard, textured PEI) and colours filled in. It prints **face down and mirrored**: only the first 0.6 mm is multi-colour, and the rest is the backing colour.
 - `<name>-holder.3mf`: the holder with a logo-outline pocket (+0.15 mm/side, 2 mm deep) in the bottom, PETG tuned.
@@ -8,7 +13,7 @@ Upload a logo (PNG/JPG/WebP/SVG), map its colours to up to 4 PLA filaments, pick
 
 The page has two modes (tabs at the top): **Badge + holder** (above) and **Insert for a model** (below, since 2026-11-20).
 
-It is the same scheme as the hand-made BP/OU badges in `../mason-jar-storage` (add_logo.py, add_ou_logo.py), made general.
+It is the same scheme as the hand-made BP/OU badges in `~/Projects/3d-printing/projects/mason-jar-storage` (add_logo.py, add_ou_logo.py), made general.
 
 ## How it works (`app/badge.py`)
 1. **Analyze:** the image is resampled to 1600 px. The background is found (transparency, or the border colour flooded
@@ -26,8 +31,8 @@ It is the same scheme as the hand-made BP/OU badges in `../mason-jar-storage` (a
 
 Holder library: `app/holders/*.stl` (gitignored copies of `../mason-jar-storage/out/* - solid bottom.stl`):
 ```bash
-cp "../mason-jar-storage/out/Mason jar storage pocket - solid bottom.stl" app/holders/mason-jar-pocket.stl
-cp "../mason-jar-storage/out/Mason jar storage tall - solid bottom.stl" app/holders/mason-jar-tall.stl
+cp "$HOME/Projects/3d-printing/projects/mason-jar-storage/out/Mason jar storage pocket - solid bottom.stl" app/holders/mason-jar-pocket.stl
+cp "$HOME/Projects/3d-printing/projects/mason-jar-storage/out/Mason jar storage tall - solid bottom.stl" app/holders/mason-jar-tall.stl
 ```
 Add more holders by dropping a flat-bottomed STL in there (the file name is the menu name), or upload one in the GUI.
 
@@ -92,14 +97,14 @@ All inserts: **PLA, textured PEI, COSMOS AFC, 0.20 mm Standard**, flat on the pl
 
 ## Run / deploy
 ```bash
-deploy-app app logo-badge                        # from this folder: rsync + docker build on CT 220 (~1 min)
-deploy-app logs logo-badge
+deploy-app app emblematic                        # from this folder: rsync + docker build on CT 220 (~1 min)
+deploy-app logs emblematic
 cd app && DATA_DIR=/tmp/lb uv run --with-requirements requirements.txt uvicorn server:app --port 8099   # local
 ```
-Jobs (uploads + outputs) live in `/data/jobs` on the CT (`/srv/apps/logo-badge/data`) and are deleted after 14 days.
+Jobs (uploads + outputs) live in `/data/jobs` on the CT (`/srv/apps/emblematic/data`) and are deleted after 14 days.
 LAN only, no login.
 
-`./check-model-mode [URL]` (VS Code task "check: logo-badge model mode") runs BP and OU on the Mason jar holder in modes
+`./check-model-mode [URL]` (VS Code task "check: model mode"; needs `~/Projects/3d-printing` for `bin/slice` and the test logos, or `PRINTING_ROOT=`) runs BP and OU on the Mason jar holder in modes
 A, B and C through the web API and slices every insert with `bin/slice`; files land in `out/model-mode/` (gitignored).
 
 ## Checked 2026-11-20
@@ -116,3 +121,13 @@ All parts watertight, no warnings, model reported 5.08 mm thick. The model-with-
 for the plain holder, so the negative part is applied). The page was checked in a browser on the local server (placement
 drag view, all three modes, both warnings). Not printed yet, and not opened in the OrcaSlicer GUI: whether "Add negative
 part > Load" keeps the STL's position is untested, the model-with-pocket 3MF is the sure way.
+
+## Releasing it
+Versions and changes: `CHANGELOG.md`. What still ties it to revan's setup, to clear before a public release:
+- `app/templates/*.json` are OrcaSlicer project settings captured from the COSMOS (OpenCentauri) Centauri Carbon
+  preset and hold the printer's LAN IP: blank the host fields, or ship them as "Centauri Carbon + COSMOS" presets with a
+  note on how to capture your own.
+- `app/holders/` is empty in git (holders are revan's Mason jar models); ship at least one generic holder or none.
+- No login and LAN-only: fine for a self-hosted Docker app, say so in the README; jobs expire after 14 days.
+- No licence picked yet (three.js in `app/static/three/` is MIT, its LICENSE is included).
+- `check-model-mode` uses `~/Projects/3d-printing` test logos; a release needs its own sample logo + model in `examples/`.

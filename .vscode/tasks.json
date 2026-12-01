@@ -1,0 +1,50 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "serve: local (:8099)",
+      "type": "shell",
+      "command": "cd app && DATA_DIR=/tmp/emblematic-data uv run --with-requirements requirements.txt uvicorn server:app --port 8099",
+      "detail": "Runs the app locally at http://localhost:8099 (jobs in /tmp/emblematic-data); open it in the Simple Browser.",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "check: page script parses",
+      "type": "shell",
+      "command": "python3 -c 'import re,sys;s=open(\"app/static/index.html\").read();open(\"/tmp/emblematic-page.mjs\",\"w\").write(\"\\n\".join(x for t,x in re.findall(r\"<script([^>]*)>(.*?)</script>\",s,re.S) if \"importmap\" not in t))' && node --check /tmp/emblematic-page.mjs && python3 -m py_compile app/*.py && echo ok",
+      "detail": "Syntax-checks the page's JavaScript (node --check) and the Python modules.",
+      "problemMatcher": []
+    },
+    {
+      "label": "check: model mode",
+      "type": "shell",
+      "command": "./check-model-mode ${input:checkUrl}",
+      "detail": "BP + OU logos on the Mason jar holder, depth modes A/B/C through the API, sliced with 3d-printing's bin/slice; out/model-mode/.",
+      "problemMatcher": []
+    },
+    {
+      "label": "deploy: apps host (emblematic)",
+      "type": "shell",
+      "command": "[ \"${input:confirmDeploy}\" = deploy ] && deploy-app app emblematic || echo cancelled",
+      "detail": "rsync + docker build on CT 220 -> http://emblematic.apps.lan/ (asks first).",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "checkUrl",
+      "type": "pickString",
+      "description": "Which server to check",
+      "options": ["http://emblematic.apps.lan", "http://localhost:8099"],
+      "default": "http://emblematic.apps.lan"
+    },
+    {
+      "id": "confirmDeploy",
+      "type": "pickString",
+      "description": "Deploy Emblematic to the apps host?",
+      "options": ["cancel", "deploy"],
+      "default": "cancel"
+    }
+  ]
+}

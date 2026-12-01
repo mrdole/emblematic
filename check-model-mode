@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Check the logo-badge "model" mode end to end: BP and OU logos on the Mason jar holder, depth modes A, B and C,
+"""Check the Emblematic "model" mode end to end: BP and OU logos on the Mason jar holder, depth modes A, B and C,
 through the web API, then slice every insert 3MF (and one model-with-pocket 3MF) with bin/slice.
 
-  ./check-model-mode [URL]        default http://logo-badge.apps.lan  (local: http://localhost:8099)
+  ./check-model-mode [URL]        default http://emblematic.apps.lan (local: http://localhost:8099)
 
 Writes to out/model-mode/ (gitignored). Exits 1 when anything fails. Never touches the printer.
 """
-import json, subprocess, sys, urllib.request, uuid
+import os, json, subprocess, sys, urllib.request, uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
-URL = (sys.argv[1] if len(sys.argv) > 1 else "http://logo-badge.apps.lan").rstrip("/")
+ROOT = Path(os.environ.get("PRINTING_ROOT", Path.home() / "Projects/3d-printing"))  # bin/slice + test logos/models
+URL = (sys.argv[1] if len(sys.argv) > 1 else "http://emblematic.apps.lan").rstrip("/")
 OUT = HERE / "out" / "model-mode"
 MODEL = ROOT / "projects/mason-jar-storage/out/Mason jar storage pocket - solid bottom.stl"
 LOGOS = {"bp": (ROOT / "projects/bp-logo/bp-logo.png", ["#00d8e0", "#0a1a2a", "#00d8e0", "#ffffff"]),

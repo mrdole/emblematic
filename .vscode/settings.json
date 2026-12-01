@@ -1,0 +1,4 @@
+{
+  "files.exclude": { "**/__pycache__": true, "out": true, "app/data": true },
+  "files.watcherExclude": { "**/__pycache__/**": true, "out/**": true, "app/data/**": true, "**/.venv/**": true }
+}
