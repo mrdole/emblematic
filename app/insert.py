@@ -47,6 +47,28 @@ def load_model(path: Path) -> trimesh.Trimesh:
     return m
 
 
+def place_model(mesh: trimesh.Trimesh, scale: float = 1.0, rot=None) -> trimesh.Trimesh:
+    """The model as the user set it up: rotated (3x3), scaled, then put on the bed (lowest point z 0, centred in x/y)."""
+    m = mesh.copy()
+    T = np.eye(4)
+    T[:3, :3] = np.asarray(rot if rot is not None else np.eye(3), float) * float(scale)
+    m.apply_transform(T)
+    lo, hi = m.bounds
+    m.apply_translation([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]])
+    return m
+
+
+def lay_flat(rot, normal) -> np.ndarray:
+    """The rotation `rot` followed by the turn that puts a face with this (placed-model) normal on the bed."""
+    R = trimesh.geometry.align_vectors(np.asarray(normal, float), [0, 0, -1])[:3, :3]
+    return R @ np.asarray(rot, float)
+
+
+def turn(rot, axis: str, deg: float) -> np.ndarray:
+    R = trimesh.transformations.rotation_matrix(np.radians(deg), {"x": [1, 0, 0], "y": [0, 1, 0], "z": [0, 0, 1]}[axis])[:3, :3]
+    return np.round(R, 12) @ np.asarray(rot, float)
+
+
 def _frame(n):
     """(u, v) on a face with normal n, as seen from outside: u right, v up, u x v = n."""
     n = n / np.linalg.norm(n)
@@ -72,6 +94,7 @@ class Face:
     area: float
     centre: tuple = (0.0, 0.0)   # where the biggest circle fits
     inradius: float = 0.0
+    key: str = ""                # stable name of the plane group, for picking it again
 
     def matrix(self):
         m = np.eye(4)
@@ -79,43 +102,77 @@ class Face:
         return m
 
 
-def faces(mesh: trimesh.Trimesh) -> list[Face]:
-    """Flat faces, biggest first: every set of triangles that share a plane (they needn't touch)."""
+def _groups(mesh: trimesh.Trimesh):
+    """Every triangle's plane group: triangles sharing a plane (0.3 deg, 0.05 mm) get the same key."""
     n, a = mesh.face_normals, mesh.area_faces
     ok = (a > 1e-9) & np.isfinite(n).all(1)
     d = np.einsum("ij,ij->i", n, mesh.triangles_center)
-    key = np.round(np.column_stack([n * 200, d * 20])).astype(np.int64)    # 0.3 deg, 0.05 mm
+    key = np.round(np.column_stack([n * 200, d * 20])).astype(np.int64)
     key[~ok] = np.iinfo(np.int64).min
-    _, inv = np.unique(key, axis=0, return_inverse=True)
-    inv = inv.ravel()
+    keys, inv = np.unique(key, axis=0, return_inverse=True)
+    return n, a, ok, d, keys, inv.ravel()
+
+
+def _face(mesh, n, ok, d, keys, inv, g, fid, min_r=3.0) -> Face | None:
+    idx = np.flatnonzero((inv == g) & ok)
+    if not len(idx):
+        return None
+    nn = n[idx].mean(0)
+    nn /= np.linalg.norm(nn)
+    u, v = _frame(nn)
+    tri = mesh.triangles[idx]
+    origin = nn * d[idx].mean()
+    uv = np.stack([(tri - origin) @ u, (tri - origin) @ v], -1)
+    poly = shapely.unary_union(shapely.polygons(uv)).buffer(0.01).buffer(-0.01)
+    ps = _polys(poly)
+    if not ps:
+        return None
+    big = max(ps, key=lambda p: p.area)
+    ic = shapely.maximum_inscribed_circle(big)                 # line: centre -> nearest boundary point
+    (cx, cy), r = ic.coords[0], ic.length
+    if r < min_r:
+        return None
+    kind = "top" if nn[2] > 0.98 else "bottom" if nn[2] < -0.98 else "side" if abs(nn[2]) < 0.05 else "angled"
+    if (mesh.vertices @ nn).max() > d[idx].mean() + 0.05 and kind == "top":
+        kind = "inner floor"           # faces up, but the model goes on above it (the inside of a tray)
+    f = Face(fid, kind, nn, origin, u, v, poly, float(mesh.area_faces[idx].sum()), (float(cx), float(cy)), float(r))
+    f.key = "k" + "_".join(str(int(x)) for x in keys[g])
+    return f
+
+
+def faces(mesh: trimesh.Trimesh) -> list[Face]:
+    """Flat faces, biggest first: every set of triangles that share a plane (they needn't touch)."""
+    n, a, ok, d, keys, inv = _groups(mesh)
     area = np.bincount(inv, weights=np.where(ok, a, 0))
     out = []
     for g in np.argsort(-area)[:MAX_FACES * 3]:
         if area[g] < 25 or len(out) >= MAX_FACES:
             break
-        idx = np.flatnonzero((inv == g) & ok)
-        nn = n[idx].mean(0)
-        nn /= np.linalg.norm(nn)
-        u, v = _frame(nn)
-        tri = mesh.triangles[idx]
-        origin = nn * d[idx].mean()
-        uv = np.stack([(tri - origin) @ u, (tri - origin) @ v], -1)
-        poly = shapely.unary_union(shapely.polygons(uv)).buffer(0.01).buffer(-0.01)
-        ps = _polys(poly)
-        if not ps:
-            continue
-        big = max(ps, key=lambda p: p.area)
-        ic = shapely.maximum_inscribed_circle(big)                 # line: centre -> nearest boundary point
-        (cx, cy), r = ic.coords[0], ic.length
-        if r < 3:
-            continue
-        kind = "top" if nn[2] > 0.98 else "bottom" if nn[2] < -0.98 else "side" if abs(nn[2]) < 0.05 else "angled"
-        if (mesh.vertices @ nn).max() > d[idx].mean() + 0.05 and kind == "top":
-            kind = "inner floor"           # faces up, but the model goes on above it (the inside of a tray)
-        out.append(Face(len(out), kind, nn, origin, u, v, poly, float(area[g]), (float(cx), float(cy)), float(r)))
+        f = _face(mesh, n, ok, d, keys, inv, g, len(out))
+        if f is not None:
+            out.append(f)
     if not out:
         raise ValueError("no flat face of 25 mm² or more on this model: the insert needs a flat spot")
     return out
+
+
+def face_at(mesh: trimesh.Trimesh, tri: int | None = None, key: str | None = None) -> Face:
+    """The flat face a triangle belongs to (a click in the 3D view), or the face with this key."""
+    n, a, ok, d, keys, inv = _groups(mesh)
+    if key is not None:
+        want = [int(x) for x in key.lstrip("k").split("_")]
+        hit = np.flatnonzero((keys == want).all(1))
+        if not len(hit):
+            raise ValueError("that face is no longer on the model (it was moved or scaled): pick it again")
+        g = hit[0]
+    else:
+        if tri is None or not 0 <= tri < len(inv) or not ok[tri]:
+            raise ValueError("no flat face there")
+        g = inv[tri]
+    f = _face(mesh, n, ok, d, keys, inv, g, -1, min_r=1.5)
+    if f is None:
+        raise ValueError("that flat spot is too small for a logo (less than 3 mm across)")
+    return f
 
 
 def default_face(fs: list[Face]) -> int:
@@ -138,9 +195,10 @@ def faces_json(fs: list[Face]) -> list[dict]:
     out = []
     for f in fs:
         x0, y0, x1, y1 = f.poly.bounds
-        out.append({"id": f.id, "kind": f.kind, "z": round(float(f.origin[2]), 1), "area": round(f.area), "inradius": round(f.inradius, 2),
-                    "centre": [round(f.centre[0], 2), round(f.centre[1], 2)],
-                    "normal": [round(float(v), 3) for v in f.normal],
+        out.append({"id": f.id, "key": f.key, "kind": f.kind, "z": round(float(f.origin[2]), 1), "area": round(f.area),
+                    "inradius": round(f.inradius, 2), "centre": [round(f.centre[0], 2), round(f.centre[1], 2)],
+                    "normal": [round(float(v), 5) for v in f.normal], "origin": [round(float(v), 4) for v in f.origin],
+                    "u": [round(float(v), 5) for v in f.u], "v": [round(float(v), 5) for v in f.v],
                     "bbox": [round(x0, 2), round(-y1, 2), round(x1 - x0, 2), round(y1 - y0, 2)],   # svg: x, y, w, h
                     "path": svg_path(f.poly.simplify(0.02))})
     return out
@@ -225,7 +283,11 @@ class InsertOptions:
     #                                   "pocket": the insert is the exact outline, the pocket shape is made bigger
     pocket_depth: float = 2.0
     face_id: int | None = None
-    dx: float = 0.0                   # offset from the face's centre, in the face's (right, up), mm
+    face_key: str | None = None       # a face picked in the 3D view (wins over face_id)
+    inlay_depth: float = 0.6          # inlay: how deep the colours go into the model
+    model_colour: str = "#8a8d91"     # inlay: the model's filament (filament 1)
+    export_model: bool = False        # insert: also write the model as set up (scaled/turned), centred on the bed
+    dx: float = 0.0                  # offset from the face's centre, in the face's (right, up), mm
     dy: float = 0.0
     rot: float = 0.0                  # degrees, anticlockwise as you look at the face
     export_pocket: bool = True
@@ -338,21 +400,12 @@ def build(an: badge.Analysis, opt: InsertOptions, model: trimesh.Trimesh | None,
     (outdir / f"{name}-pocket.svg").write_text(pocket_svg(pocket))
     face_poly, placed = None, None
     if model is not None:
-        fs = faces(model)
-        fc = next((f for f in fs if f.id == opt.face_id), None) or fs[default_face(fs)]
+        fc = pick_face(model, opt)
         px, py = fc.centre[0] + opt.dx, fc.centre[1] + opt.dy
         place = lambda g: affinity.translate(affinity.rotate(g, opt.rot, origin=(0, 0)), px, py)
         placed, face_poly = place(pocket), fc.poly
         result["face"] = {"id": fc.id, "kind": fc.kind}
-        if not face_poly.buffer(1e-6).contains(placed):
-            over = placed.difference(face_poly).area
-            warnings.append(f"the logo hangs over the edge of this face ({over:.0f} mm² outside it): move it or make it smaller")
-        else:
-            gap = placed.distance(face_poly.boundary)
-            result["edge_gap"] = round(gap, 2)
-            if gap < EDGE:
-                warnings.append(f"the logo comes within {gap:.1f} mm of the edge of the face; leave {EDGE} mm or the wall "
-                                "around the pocket will be too thin to print")
+        _edge_checks(fc, placed, warnings, result)
         thick = _thickness(model, fc, placed)
         if thick is not None:
             result["model_thickness"] = round(thick, 2)
@@ -360,6 +413,11 @@ def build(an: badge.Analysis, opt: InsertOptions, model: trimesh.Trimesh | None,
                 warnings.append(f"the model is only {thick:.1f} mm thick under the logo: a {opt.pocket_depth:.1f} mm pocket "
                                 + ("breaks through" if thick <= opt.pocket_depth else
                                    f"leaves a {thick - opt.pocket_depth:.1f} mm floor") + f" (want {FLOOR} mm or more)")
+        if opt.export_model:
+            mp = model.copy()
+            lo, hi = mp.bounds
+            mp.apply_translation([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]])
+            mp.export(outdir / f"{name}-model-placed.stl")
         if opt.export_pocket:
             neg = _to_trimesh(_extrude(placed, -opt.pocket_depth, 0.2))
             neg.apply_transform(fc.matrix())
@@ -384,6 +442,122 @@ def build(an: badge.Analysis, opt: InsertOptions, model: trimesh.Trimesh | None,
             if p.suffix in (".3mf", ".stl", ".svg") and p.name != "preview.svg":
                 z.write(p, p.name)
     result["files"] = sorted(p.name for p in outdir.iterdir() if p.suffix in (".3mf", ".stl", ".zip") or p.name.endswith("-pocket.svg"))
+    (outdir / "result.json").write_text(json.dumps({k: v for k, v in result.items() if k != "preview_svg"}, indent=1))
+    return result
+
+
+def pick_face(model, opt: InsertOptions) -> Face:
+    if opt.face_key:
+        return face_at(model, key=opt.face_key)
+    fs = faces(model)
+    return next((f for f in fs if f.id == opt.face_id), None) or fs[default_face(fs)]
+
+
+def _edge_checks(fc: Face, placed, warnings: list, result: dict):
+    if not fc.poly.buffer(1e-6).contains(placed):
+        over = placed.difference(fc.poly).area
+        warnings.append(f"the logo hangs over the edge of this face ({over:.0f} mm² outside it): move it or make it smaller")
+    else:
+        gap = placed.distance(fc.poly.boundary)
+        result["edge_gap"] = round(gap, 2)
+        if gap < EDGE:
+            warnings.append(f"the logo comes within {gap:.1f} mm of the edge of the face; leave {EDGE} mm or the wall "
+                            "around it will be too thin to print")
+
+
+def build_inlay(an: badge.Analysis, opt: InsertOptions, model: trimesh.Trimesh, outdir: Path, name: str = "logo") -> dict:
+    """The model with the logo's colours sunk `inlay_depth` mm into the chosen face: one 3MF object, the model body on
+    filament 1 (`model_colour`) and one part per other logo colour, flush with the face. Logo colours that are the model's
+    filament are simply left as model."""
+    outdir.mkdir(parents=True, exist_ok=True)
+    warnings, notes = [], []
+    if not 0.2 <= opt.inlay_depth <= 5:
+        raise ValueError("inlay depth must be between 0.2 and 5 mm")
+    mc = opt.model_colour.lower()
+    fil, order, backing = badge.resolve_filaments(an, opt.filaments, opt.backing)
+    exact, sil, regions, used, fil_order = badge.partition(an, fil, order, backing, opt.width, False, opt.min_feature,
+                                                           warnings=warnings)
+    cols = [f for f in fil_order if f != mc]
+    if len(cols) + 1 > 4:
+        raise ValueError(f"the model colour plus {len(cols)} logo colours is {len(cols) + 1} filaments: CANVAS has 4. "
+                         "Map some logo colours to the same filament (or to the model colour)")
+    body = badge._to_manifold(model)
+    if not str(body.status()).endswith("NoError") or body.is_empty():
+        raise ValueError("the model isn't a closed (watertight) solid, so it can't be cut for an inlay. "
+                         "Repair it (OrcaSlicer: right-click > Fix model) or use the insert instead")
+    fc = pick_face(model, opt)
+    px, py = fc.centre[0] + opt.dx, fc.centre[1] + opt.dy
+    place = lambda g: affinity.translate(affinity.rotate(g, opt.rot, origin=(0, 0)), px, py)
+    placed = place(exact)
+    result = {"mode": "inlay", "face": {"id": fc.id, "kind": fc.kind}}
+    _edge_checks(fc, placed, warnings, result)
+    thick = _thickness(model, fc, placed)
+    if thick is not None:
+        result["model_thickness"] = round(thick, 2)
+        if thick < opt.inlay_depth + 0.4:
+            warnings.append(f"the model is only {thick:.1f} mm thick under the logo: a {opt.inlay_depth:.1f} mm inlay "
+                            + ("goes right through" if thick <= opt.inlay_depth else "leaves very little behind it"))
+    M = fc.matrix()
+
+    def prism(g):        # from inlay depth below the face to just above it; the model clips the top flat at the face
+        return _extrude(place(g), -opt.inlay_depth, 0.5).transform([list(r) for r in M[:3, :]])
+
+    cut = {f: prism(regions[f]) for f in cols if f in regions}
+    parts_m = []
+    if cut:
+        allcut = Manifold()
+        for p in cut.values():
+            allcut += p
+        parts_m.append((mc, body - allcut))
+        for f, p in cut.items():
+            parts_m.append((f, body ^ p))
+    else:
+        warnings.append("every logo colour is the model's colour: nothing to inlay")
+        parts_m.append((mc, body))
+
+    lo, hi = model.bounds
+    shift = [-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]]     # the 3MF puts (0, 0, 0) at the bed centre
+    tparts = []
+    for i, (f, m) in enumerate(parts_m):
+        tm = _to_trimesh(m.set_tolerance(0.002).simplify(0.002))
+        tm.apply_translation(shift)
+        if len(tm.faces) == 0:
+            warnings.append(f"part {f} came out empty")
+            continue
+        if not tm.is_watertight:
+            warnings.append(f"part {f} is not watertight")
+        label = f"{name} model" if f == mc else f"{name} {f}"
+        tparts.append((label, tm, len(tparts) + 1))
+        tm.export(outdir / f"{name}-inlay-{len(tparts)}-{f.lstrip('#')}.stl")
+    used_cols = [mc] + [f for f, _ in parts_m[1:]]
+    if sum(len(t[1].faces) for t in tparts) > 1_200_000:
+        notes.append("big model: the 3MF is large and OrcaSlicer may take a while to open it")
+    badge.write_3mf(outdir / f"{name}-inlay.3mf", f"{name} with inlay", tparts, badge.settings_for("pla", used_cols))
+    mp = model.copy()
+    mp.apply_translation(shift)
+    mp.export(outdir / f"{name}-model-placed.stl")
+
+    if fc.kind == "bottom":
+        notes.append("the logo is on the face on the plate: the colours print in the first layers, flush and glossy/textured like the plate")
+    elif fc.kind == "top":
+        notes.append("the logo is on the top face: the colours are the last layers. Turn on ironing for a smooth face")
+    else:
+        notes.append(f"the logo is on a {fc.kind} face: every layer through the logo swaps filament, so it prints slowly "
+                     "with a lot of purge. Lay the model on that face (Model > Lay this face on the bed) if it can print that way")
+    if max(hi[:2] - lo[:2]) > BED:
+        warnings.append(f"the model is {hi[0] - lo[0]:.0f} x {hi[1] - lo[1]:.0f} mm: more than the bed takes ({BED} mm)")
+    result.update({"insert_size": [round(exact.bounds[2] - exact.bounds[0], 1), round(exact.bounds[3] - exact.bounds[1], 1),
+                                   opt.inlay_depth],
+                   "model_size": [round(float(v), 1) for v in model.extents], "filaments": used_cols, "mirrored": False,
+                   "warnings": warnings, "notes": notes, "pocket_depth": opt.inlay_depth})
+    view = {f: place(g) for f, g in regions.items()}
+    result["preview_svg"] = preview_svg(view, fc.poly, placed)
+    (outdir / "preview.svg").write_text(result["preview_svg"])
+    with zipfile.ZipFile(outdir / f"{name}-all.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(outdir.iterdir()):
+            if p.suffix in (".3mf", ".stl"):
+                z.write(p, p.name)
+    result["files"] = sorted(p.name for p in outdir.iterdir() if p.suffix in (".3mf", ".stl", ".zip"))
     (outdir / "result.json").write_text(json.dumps({k: v for k, v in result.items() if k != "preview_svg"}, indent=1))
     return result
 

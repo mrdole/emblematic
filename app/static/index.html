@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="darkreader-lock"><!-- the page has its own dark theme; Dark Reader recolours the logo swatches (white shows as brown) -->
-<title>Logo Badge</title>
+<title>Emblematic</title>
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--ink:#1d2230;--mute:#667;--line:#d9dce3;--acc:#0a7cff;--warn:#b25b00;--warnbg:#fff4e5}
 @media (prefers-color-scheme:dark){:root{--bg:#14161b;--card:#1d2027;--ink:#e8eaf0;--mute:#9aa0ad;--line:#333845;--acc:#4ea1ff;--warn:#ffb35c;--warnbg:#3a2a14}}
@@ -29,7 +29,7 @@ button:disabled{opacity:.5;cursor:default}
 .imgs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .imgs figure{margin:0;background:repeating-conic-gradient(#8881 0 25%,#0000 0 50%) 50%/16px 16px;border-radius:8px;padding:6px;text-align:center}
 .imgs img{max-width:100%;max-height:220px} figcaption{font-size:12px;color:var(--mute)}
-.cl{display:grid;grid-template-columns:auto auto 1fr;gap:6px 10px;align-items:center;margin:6px 0}
+.cl{display:grid;grid-template-columns:auto auto 1fr auto;gap:6px 10px;align-items:center;margin:6px 0}
 .sw{width:26px;height:26px;border-radius:6px;border:1px solid var(--line)}
 input[type=color]{width:44px;height:30px;border:1px solid var(--line);border-radius:6px;padding:0;background:none}
 .chips{display:flex;gap:4px;flex-wrap:wrap}
@@ -42,6 +42,8 @@ input[type=color]{width:44px;height:30px;border:1px solid var(--line);border-rad
 details{margin-top:8px} summary{cursor:pointer;color:var(--mute)}
 ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
 .hidden{display:none}
+.cl .skip{font-size:13px;white-space:nowrap}
+.cl.off .sw,.cl.off input[type=color],.cl.off .chips{opacity:.3}
 .tabs{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:10px}
 .tabs button{border:0;border-radius:0;background:var(--card);padding:8px 14px}
 .tabs button.on{background:var(--acc);color:#fff;font-weight:600}
@@ -54,12 +56,18 @@ ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
 #place image{cursor:grab}
 .note{background:#8881;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:14px}
 .hrow{display:flex;gap:8px;align-items:center;margin:4px 0}
+#v3d{width:100%;height:420px;border-radius:8px;background:#20232a;position:relative;overflow:hidden;touch-action:none}
+#v3d canvas{display:block;width:100%;height:100%}
+#v3d .tip{position:absolute;left:8px;bottom:6px;font-size:12px;color:#cfd3dc;background:#0007;padding:3px 7px;border-radius:6px;pointer-events:none}
+.tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.tools button{padding:5px 10px;font-size:14px}
+#model.wide{grid-column:1/-1}
 select{max-width:100%}
 </style>
 </head>
 <body>
 <header>
-  <h1>Logo Badge</h1>
+  <h1>Emblematic</h1>
   <p id="lead">Turn a logo into a multi-colour PLA badge that presses into a pocket in the bottom of a print.</p>
   <div class="tabs" id="tabs"><button data-m="badge" class="on">Badge + holder</button><button data-m="model">Insert for a model</button></div>
 </header>
@@ -80,7 +88,7 @@ select{max-width:100%}
 
   <section class="card hidden" id="colours">
     <h2><span>2</span>Filament colours</h2>
-    <p class="mute">Each colour found in the logo gets a filament. Give two the same colour to merge them. Max 4 (CANVAS lanes).</p>
+    <p class="mute">Each colour found in the logo gets a filament. Give two the same colour to merge them. Max 4 (CANVAS lanes). Tick <b>Leave out</b> to drop a colour: its area isn't printed (a white background box in an SVG, say).</p>
     <div id="cls"></div>
     <div class="row"><label>Backing (the layers behind the face) <select id="backing"></select></label></div>
     <p class="mute hidden" id="cnote">The greyscale heightmap prints in one filament, so this mapping is not used. Pick the filament colour under Depth.</p>
@@ -105,15 +113,28 @@ select{max-width:100%}
     <div class="row"><button class="primary" id="go">Make the files</button><span id="busy" class="mute"></span></div>
   </section>
 
-  <section class="card hidden" id="model">
+  <section class="card hidden wide" id="model">
     <h2><span>3</span>Model and placement</h2>
-    <p class="mute">Your model is only used to size and place the insert and to check the fit. It is not changed: OrcaSlicer cuts the pocket.</p>
-    <div id="mdrop" class="drop">Drop the model (STL or 3MF) here, or click to choose<input id="mfile" type="file" accept=".stl,.3mf" hidden></div>
+    <div class="row"><label>Model <select id="mlib"></select></label></div>
+    <div id="mup">
+      <div id="mdrop" class="drop">Drop the model (STL or 3MF) here, or click to choose<input id="mfile" type="file" accept=".stl,.3mf" hidden></div>
+      <div class="row"><label><input type="checkbox" id="msave"> Save it in the model library as</label><input id="mname" placeholder="name" style="font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink)"></div>
+    </div>
     <div class="row"><label><input type="checkbox" id="nomodel"> No model: just make the insert</label><span class="mute" id="minfo"></span></div>
     <div id="placing" class="hidden">
+      <div id="v3d"><div class="tip">Drag: orbit · scroll: zoom · right-drag: pan · click a flat spot: put the logo there · drag the logo: move it</div></div>
+      <div class="tools">
+        <span class="mute">Model:</span>
+        <button data-turn="x">Turn 90° about X</button><button data-turn="y">about Y</button><button data-turn="z">about Z</button>
+        <button id="lay">Lay this face on the bed</button>
+        <label>Scale <input type="number" id="mscale" value="100" min="5" max="2000" step="5"> %</label>
+        <button id="reset">Reset</button>
+      </div>
       <div class="row"><label>Face <select id="face"></select></label></div>
-      <svg id="place" xmlns="http://www.w3.org/2000/svg"></svg>
-      <p class="mute">Looking straight at the face. Drag the logo, or type the numbers. Right and up are as you see them here.</p>
+      <details><summary>Flat view of the face</summary>
+        <svg id="place" xmlns="http://www.w3.org/2000/svg"></svg>
+        <p class="mute">Looking straight at the face. Drag the logo, or type the numbers. Right and up are as you see them here.</p>
+      </details>
     </div>
     <div class="row">
       <label>Logo width (mm) <input type="number" id="mwidth" value="40" min="8" max="246" step="1"></label>
@@ -128,7 +149,18 @@ select{max-width:100%}
   </section>
 
   <section class="card hidden" id="idepth">
-    <h2><span>4</span>Depth</h2>
+    <h2><span>4</span>Output</h2>
+    <div class="modes" id="outs" style="grid-template-columns:1fr 1fr">
+      <label class="on"><input type="radio" name="out" value="insert" checked> <b>Insert</b><small>A separate logo piece that drops into a pocket you cut in OrcaSlicer.</small></label>
+      <label><input type="radio" name="out" value="inlay"> <b>Inlay into the model</b><small>Your model with the logo's colours sunk into its face. One 3MF, prints in one go.</small></label>
+    </div>
+    <div id="inlayopts" class="hidden">
+      <div class="row"><label>Model filament <input type="color" id="mcol" value="#8a8d91"></label><div class="chips" id="mchips"></div></div>
+      <div class="row"><label>Inlay depth (mm) <input type="number" id="ldepth" value="0.6" min="0.2" max="5" step="0.2"></label></div>
+      <p class="mute">The model prints on filament 1 in this colour, the logo colours on 2, 3, 4. A logo colour that is the same as the model filament is left as model (give the grey of a grey lid the model colour and it isn't cut). 0.6 mm = 3 layers at 0.20.</p>
+    </div>
+    <div id="insertopts">
+    <h2 style="margin-top:14px">Depth</h2>
     <div class="modes" id="modes">
       <label class="on"><input type="radio" name="dm" value="a" checked> <b>A. Single depth</b><small>One height for the whole logo. Colours only in the face layers. Best for flat-colour logos.</small></label>
       <label><input type="radio" name="dm" value="b"> <b>B. Depth per colour</b><small>One height per colour: stepped relief. Flat-colour logos where some parts should stand proud.</small></label>
@@ -168,6 +200,7 @@ select{max-width:100%}
       <label><input type="checkbox" id="expocket" checked> Also export the pocket shape</label>
     </div>
     <p class="mute">Pocket depth is what you will cut in OrcaSlicer. It is used for the "model too thin" check and for the optional pocket shape (SVG outline, STL placed on your model, and your model with the pocket as a negative part).</p>
+    </div>
     <div class="row"><button class="primary" id="igo">Make the insert</button><span id="ibusy" class="mute"></span></div>
   </section>
 
@@ -225,7 +258,9 @@ async function analyze(f){
     drop.textContent = "Drop another image to start over";
     if(j.warnings.length) err("#err1", j.warnings.join("<br>"));
     window._aspect = j.aspect; window._box = j.box; grey = {norm: j.grey, inv: j.grey_inv};
-    if(f){ model = null; mdrop.textContent = "Drop the model (STL or 3MF) here, or click to choose"; $("#minfo").textContent = ""; }
+    $("#sep").nextElementSibling.textContent = j.vector ? "What gets printed (exact SVG shapes, not traced)" : "What gets printed";
+    if(f){ model = null; mdrop.textContent = "Drop the model (STL or 3MF) here, or click to choose"; $("#minfo").textContent = "";
+      if($("#mlib").value !== "upload") pickLib(); }
     drawColours(); showSteps(); updHeight();
   }catch(e){ drop.textContent = "Drop a PNG, JPG or SVG here, or click to choose"; err("#err1", e.message); }
 }
@@ -238,22 +273,28 @@ function drawColours(){
     const row = document.createElement("div"); row.className = "cl";
     row.innerHTML = `<div class="sw" style="background:${p.hex}" title="found in the logo (${(p.share*100).toFixed(1)}%)"></div>
       <input type="color" value="${p.fil}">
-      <div class="chips">${QUICK.map(c=>`<button class="chip" style="background:${c}" data-c="${c}" title="${c}"></button>`).join("")}</div>`;
-    const inp = row.querySelector("input");
+      <div class="chips">${QUICK.map(c=>`<button class="chip" style="background:${c}" data-c="${c}" title="${c}"></button>`).join("")}</div>
+      <label class="skip" title="Leave this colour out: its area is not printed (a background box, for one)"><input type="checkbox" ${p.skip?"checked":""}> Leave out</label>`;
+    const inp = row.querySelector("input[type=color]"), sk = row.querySelector(".skip input");
+    row.classList.toggle("off", !!p.skip);
+    sk.onchange = () => { p.skip = sk.checked; row.classList.toggle("off", p.skip); fillBacking(); };
     inp.oninput = () => { p.fil = inp.value; fillBacking(); };
     row.querySelectorAll(".chip").forEach(b => b.onclick = () => { p.fil = b.dataset.c; inp.value = p.fil; fillBacking(); });
     box.appendChild(row);
   });
   fillBacking();
 }
-function uniq(){ const u=[]; palette.forEach(p => { if(!u.includes(p.fil)) u.push(p.fil); }); return u; }
+function uniq(){ const u=[]; palette.forEach(p => { if(!p.skip && !u.includes(p.fil)) u.push(p.fil); }); return u; }
+function fils(){ return palette.map(p => p.skip ? "none" : p.fil); }   // "none" = leave that colour out
 function fillBacking(){
   const sel = $("#backing"), cur = sel.value, u = uniq();
   sel.innerHTML = u.map(c => `<option value="${c}">${c}</option>`).join("");
   if(u.includes(cur)) sel.value = cur;
-  $("#go").disabled = u.length > 4;
-  $("#busy").textContent = u.length > 4 ? `${u.length} filaments: merge some (max 4)` : "";
-  $("#igo").disabled = u.length > 4 && dm() !== "c"; $("#ibusy").textContent = $("#igo").disabled ? $("#busy").textContent : "";
+  $("#go").disabled = u.length > 4 || !u.length;
+  $("#busy").textContent = !u.length ? "every colour is left out: keep at least one" : u.length > 4 ? `${u.length} filaments: merge some (max 4)` : "";
+  const nInlay = typeof out === "function" && out() === "inlay" ? u.filter(c => c !== $("#mcol").value.toLowerCase()).length + 1 : 0;
+  $("#igo").disabled = !u.length || (nInlay ? nInlay > 4 : u.length > 4 && dm() !== "c");
+  $("#ibusy").textContent = !$("#igo").disabled ? "" : nInlay ? `model + ${nInlay - 1} logo colours = ${nInlay} filaments: merge some (max 4)` : $("#busy").textContent;
   if(appMode === "model"){ drawHeights(); updDepth(); }
 }
 
@@ -276,7 +317,7 @@ function updHeight(){ if(window._aspect) $("#hgt").textContent = `≈ ${($("#wid
 
 // 4. build
 $("#go").onclick = async () => {
-  const body = {job, k: +$("#k").value, fill_holes: $("#fill").checked, filaments: palette.map(p=>p.fil),
+  const body = {job, k: +$("#k").value, fill_holes: $("#fill").checked, filaments: fils(),
     backing: $("#backing").value, width: +$("#width").value, holder: $("#holder").value,
     clearance: +$("#clear").value, depth: +$("#depth").value, thickness: +$("#thick").value};
   $("#go").disabled = true; $("#busy").textContent = "Building… (a few seconds)";
@@ -331,18 +372,69 @@ mdrop.ondrop = e => {e.preventDefault(); mdrop.classList.remove("over"); if(e.da
 mfile.onchange = () => mfile.files[0] && sendModel(mfile.files[0]);
 async function sendModel(f){
   const fd = new FormData(); fd.append("file", f);
+  if($("#msave").checked){ fd.append("save", "true"); fd.append("lib_name", $("#mname").value || f.name.replace(/\.[^.]+$/, "")); }
   mdrop.textContent = "Reading the model…"; $("#minfo").textContent = "";
   try{
-    model = await api(`/api/jobs/${job}/model`, {method:"POST", body: fd});
+    const info = await api(`/api/jobs/${job}/model`, {method:"POST", body: fd});
     mdrop.textContent = `${f.name}: drop another to replace it`;
-    $("#minfo").textContent = `${model.size.join(" × ")} mm` + (model.watertight ? "" : " (not watertight: the thickness check may be off)");
-    const lbl = k => ({top:"Top", bottom:"Bottom (on the plate)", side:"Side", angled:"Angled", "inner floor":"Inside floor (faces up)"})[k] || k;
-    $("#face").innerHTML = model.faces.map(a => `<option value="${a.id}">${lbl(a.kind)}${a.kind==="side"||a.kind==="angled" ? "" : `, z ${a.z}`}: ${a.area} mm², room for ⌀${(2*a.inradius).toFixed(0)} mm</option>`).join("");
-    $("#face").value = model.default; $("#nomodel").checked = false;
-    faceChanged(true);
+    setModel(info, "default");
+    if(info.saved){ $("#msave").checked = false; await loadModels(); $("#minfo").textContent += ` · saved in the library as “${info.saved}”`; }
   }catch(e){ model = null; mdrop.textContent = "Drop the model (STL or 3MF) here, or click to choose"; $("#minfo").textContent = e.message; drawPlace(); }
 }
-const curFace = () => model && model.faces.find(a => a.id == $("#face").value);
+// model library
+let library = [];
+async function loadModels(){
+  const cur = $("#mlib").value;
+  library = (await api("/api/models")).models;
+  const opt = m => `<option value="${m.id}">${m.name}</option>`;
+  $("#mlib").innerHTML = `<option value="upload">Upload a model…</option>`
+    + (library.some(m => m.kind === "library") ? `<optgroup label="Model library">${library.filter(m => m.kind === "library").map(opt).join("")}</optgroup>` : "")
+    + `<optgroup label="Holders">${library.filter(m => m.kind === "holder").map(opt).join("")}</optgroup>`;
+  if([...$("#mlib").options].some(o => o.value === cur)) $("#mlib").value = cur;
+}
+async function pickLib(){
+  const id = $("#mlib").value;
+  $("#mup").classList.toggle("hidden", id !== "upload");
+  if(id === "upload" || !job) return;
+  $("#minfo").textContent = "Loading the model…";
+  try{ setModel(await api(`/api/jobs/${job}/model/library`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({id})}), "default"); }
+  catch(e){ model = null; $("#minfo").textContent = e.message; drawPlace(); }
+}
+$("#mlib").onchange = pickLib;
+loadModels();
+
+const KIND = k => ({top:"Top", bottom:"Bottom (on the plate)", side:"Side", angled:"Angled", "inner floor":"Inside floor (faces up)"})[k] || k;
+const faceLabel = a => `${KIND(a.kind)}${a.kind==="side"||a.kind==="angled" ? "" : `, z ${a.z}`}: ${a.area} mm², room for ⌀${(2*a.inradius).toFixed(0)} mm`;
+function fillFaces(){
+  $("#face").innerHTML = model.faces.map(a => `<option value="${a.key}">${a.picked ? "Picked: " : ""}${faceLabel(a)}</option>`).join("");
+}
+// info: from upload / library / transform. pick: "default", "bed" (the face now on the bed) or a face key to keep
+function setModel(info, pick){
+  model = info;
+  $("#minfo").textContent = `${info.name}: ${info.size.join(" × ")} mm` + (info.scale !== 1 ? ` (scaled ${Math.round(info.scale*100)} %)` : "")
+    + (info.watertight ? "" : " · not watertight: the thickness check may be off and inlays won't work");
+  $("#mscale").value = Math.round(info.scale * 1000) / 10;
+  fillFaces(); $("#nomodel").checked = false;
+  let key = model.faces.find(a => a.id === info.default)?.key;
+  if(pick === "bed"){ const b = model.faces.filter(a => a.kind === "bottom").sort((p, q) => p.z - q.z || q.area - p.area)[0]; if(b) key = b.key; }
+  $("#face").value = key;
+  window.view3d?.setModel(`/api/jobs/${job}/model.stl?v=${info.v}`, () => faceChanged(true));
+  faceChanged(true);
+}
+function addFace(a){   // a face picked in the 3D view
+  if(!model.faces.some(f => f.key === a.key)){ a.picked = true; model.faces.push(a); fillFaces(); }
+  $("#face").value = a.key;
+}
+async function xform(body){
+  const keep = $("#face").value;
+  try{ setModel(await api(`/api/jobs/${job}/model/transform`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)}), body.lay_key ? "bed" : "default"); }
+  catch(e){ $("#minfo").textContent = e.message; }
+}
+document.querySelectorAll("[data-turn]").forEach(b => b.onclick = () => xform({turn_axis: b.dataset.turn, turn_deg: 90}));
+$("#lay").onclick = () => curFace() && xform({lay_key: curFace().key});
+$("#reset").onclick = () => xform({reset: true});
+$("#mscale").onchange = () => xform({scale: (+$("#mscale").value || 100) / 100});
+const curFace = () => model && model.faces.find(a => a.key === $("#face").value);
 function faceChanged(resize){
   const a = curFace(); if(!a) return;
   $("#dx").value = 0; $("#dy").value = 0;
@@ -358,6 +450,7 @@ function drawPlace(){
   const a = curFace(), on = !!a && !$("#nomodel").checked, w = +$("#mwidth").value || 40;
   $("#placing").classList.toggle("hidden", !on); $("#posrow").classList.toggle("hidden", !on);
   if(window._aspect && window._box){ const b = window._box; $("#mhgt").textContent = `≈ ${(w * window._aspect * (b.y1-b.y0)/(b.x1-b.x0)).toFixed(0)} mm tall`; }
+  window.view3d?.update(on && window._box ? placeState() : null);
   if(!on || !window._box) return;
   const b = window._box, W = w / (b.x1 - b.x0), H = W * window._aspect;
   const px = a.centre[0] + (+$("#dx").value || 0), py = -(a.centre[1] + (+$("#dy").value || 0)), rot = +$("#rot").value || 0;
@@ -369,6 +462,28 @@ function drawPlace(){
     <circle cx="${a.centre[0]}" cy="${-a.centre[1]}" r="${Math.max(bw,bh2)/200}" fill="#fff8"/>
     <image href="${img}" x="${px - b.cx*W}" y="${py - b.cy*H}" width="${W}" height="${H}" preserveAspectRatio="none" transform="rotate(${-rot} ${px} ${py})"/>`;
 }
+// what the 3D view needs: the face, and the logo image's rectangle in the face's (right, up) mm, turned about (px, py)
+function placeState(){
+  const a = curFace(), b = window._box, w = +$("#mwidth").value || 40, W = w / (b.x1 - b.x0), H = W * window._aspect;
+  const px = a.centre[0] + (+$("#dx").value || 0), py = a.centre[1] + (+$("#dy").value || 0);
+  const img = dm() === "c" && out() === "insert" ? ($("#invert").checked ? grey.inv : grey.norm) : $("#sep").src;
+  return {face: a, img, W, H, px, py, rot: +$("#rot").value || 0, cu: (0.5 - b.cx) * W, cv: (b.cy - 0.5) * H,
+          modelColour: out() === "inlay" ? $("#mcol").value : "#9aa0aa"};
+}
+// called by the 3D view
+window.place3d = {
+  picked: async (tri, pu, pv) => {
+    try{
+      const a = await api(`/api/jobs/${job}/face_at`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({tri})});
+      addFace(a);
+      const f = curFace();
+      $("#dx").value = (pu(f) - f.centre[0]).toFixed(1); $("#dy").value = (pv(f) - f.centre[1]).toFixed(1);
+      drawPlace();
+    }catch(e){ $("#minfo").textContent = e.message; }
+  },
+  moved: (dx, dy) => { $("#dx").value = dx.toFixed(1); $("#dy").value = dy.toFixed(1); drawPlace(); },
+  current: () => model && curFace() ? {dx: +$("#dx").value || 0, dy: +$("#dy").value || 0} : null,
+};
 // drag the logo
 (() => {
   const sv = $("#place"); let d0 = null;
@@ -378,6 +493,20 @@ function drawPlace(){
     $("#dx").value = (d0.dx + p[0] - d0.p[0]).toFixed(1); $("#dy").value = (d0.dy - (p[1] - d0.p[1])).toFixed(1); drawPlace(); });
   ["pointerup","pointercancel"].forEach(n => sv.addEventListener(n, () => d0 = null));
 })();
+
+// output: insert or inlay
+const out = () => document.querySelector("input[name=out]:checked").value;
+document.querySelectorAll("input[name=out]").forEach(r => r.onchange = () => {
+  document.querySelectorAll("#outs label").forEach(l => l.classList.toggle("on", l.querySelector("input").checked));
+  $("#inlayopts").classList.toggle("hidden", out() !== "inlay"); $("#insertopts").classList.toggle("hidden", out() === "inlay");
+  $("#nomodel").parentElement.classList.toggle("hidden", out() === "inlay");
+  if(out() === "inlay") $("#nomodel").checked = false;
+  $("#igo").textContent = out() === "inlay" ? "Make the inlay" : "Make the insert";
+  drawPlace(); fillBacking();
+});
+$("#mchips").innerHTML = QUICK.map(c => `<button class="chip" style="background:${c}" data-c="${c}" title="${c}"></button>`).join("");
+$("#mchips").querySelectorAll(".chip").forEach(b => b.onclick = () => { $("#mcol").value = b.dataset.c; drawPlace(); fillBacking(); });
+$("#mcol").oninput = () => { drawPlace(); fillBacking(); };
 
 // depth modes
 document.querySelectorAll("input[name=dm]").forEach(r => r.onchange = () => {
@@ -414,14 +543,14 @@ $("#pdepth").oninput = () => pdTouched = true;
 $("#backing").addEventListener("change", () => { if(appMode === "model"){ drawHeights(); updDepth(); } });
 
 $("#igo").onclick = async () => {
-  const useModel = !!model && !$("#nomodel").checked;
-  if(!model && !$("#nomodel").checked){ $("#ibusy").textContent = "Drop a model in step 3, or tick “No model”."; return; }
-  const body = {job, k: +$("#k").value, fill_holes: $("#fill").checked, filaments: palette.map(p=>p.fil), backing: $("#backing").value,
+  const inlay = out() === "inlay", useModel = !!model && (inlay || !$("#nomodel").checked);
+  if(!model && (inlay || !$("#nomodel").checked)){ $("#ibusy").textContent = inlay ? "Pick or drop a model in step 3." : "Drop a model in step 3, or tick “No model”."; return; }
+  const body = {job, k: +$("#k").value, fill_holes: $("#fill").checked, filaments: fils(), backing: $("#backing").value,
     width: +$("#mwidth").value, mode: dm(), height: +$("#iheight").value, heights: Object.fromEntries(uniq().map(c => [c, bh[c] ?? 2])),
     min_h: +$("#minh").value, max_h: +$("#maxh").value, invert: $("#invert").checked, layer: +$("#layer").value, relief_colour: $("#rcol").value,
     clearance: +$("#iclear").value, clearance_on: $("#cside").value, pocket_depth: +$("#pdepth").value, use_model: useModel,
-    face: useModel ? +$("#face").value : null, dx: +$("#dx").value || 0, dy: +$("#dy").value || 0, rot: +$("#rot").value || 0,
-    export_pocket: $("#expocket").checked};
+    face: null, face_key: useModel ? $("#face").value : null, dx: +$("#dx").value || 0, dy: +$("#dy").value || 0, rot: +$("#rot").value || 0,
+    export_pocket: $("#expocket").checked, output: out(), inlay_depth: +$("#ldepth").value, model_colour: $("#mcol").value};
   $("#igo").disabled = true; $("#ibusy").textContent = "Building… (a few seconds)";
   try{
     const r = await api("/api/insert", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
@@ -430,12 +559,23 @@ $("#igo").onclick = async () => {
     $("#preview").innerHTML = r.preview_svg;
     $("#seen").textContent = useModel ? "Looking at the face, insert in place. Red dashes: the pocket to cut." : "The insert as it looks in place. Red dashes: the pocket to cut.";
     const s = r.insert_size;
-    $("#dims").textContent = `Insert ${s[0]} × ${s[1]} × ${s[2]} mm, pocket ${r.pocket_depth} mm deep.`
+    $("#dims").textContent = (inlay ? `Logo ${s[0]} × ${s[1]} mm, ${s[2]} mm deep in a ${r.model_size.join(" × ")} mm model.` : `Insert ${s[0]} × ${s[1]} × ${s[2]} mm, pocket ${r.pocket_depth} mm deep.`)
       + (r.model_thickness != null ? ` Model is ${r.model_thickness} mm thick there.` : "")
       + (r.edge_gap != null ? ` Nearest edge ${r.edge_gap} mm.` : "");
     const link = (f, label, big) => `<a ${big?'class="big"':''} href="/api/jobs/${job}/files/${encodeURIComponent(f)}" download>${label}</a>`;
     const pick = e => r.files.find(x => x.endsWith(e));
+    if(inlay){
+      $("#seen").textContent = "Looking at the face, as it comes out.";
+      $("#dl").innerHTML = link(pick("-inlay.3mf"), `Model with inlay, 3MF (${r.filaments.length} filaments, PLA, presets set)`, true)
+        + link(pick("-model-placed.stl"), "Your model as set up here (scaled / turned), STL") + link(pick("-all.zip"), "Everything as a zip");
+      $("#howto").innerHTML = `<li>Open the <b>model with inlay 3MF</b> in OrcaSlicer: COSMOS AFC printer, PLA, textured PEI, 0.20 mm. It sits on the bed as set up here. Filament 1 is the model, 2… the logo colours.</li>
+        <li>Load the colours in CANVAS. Filament 1, 2, 3… are sent as T0, T1, T2…, so check the lane mapping (Spoolman / <code>bin/printer lanes</code>).</li>
+        <li>Check the sliced preview: the logo colours should be only in the ${r.pocket_depth} mm at the face.</li>`;
+      $("#result").scrollIntoView({behavior:"smooth"}); $("#ibusy").textContent = ""; $("#igo").disabled = false;
+      return;
+    }
     let h = link(pick("-insert.3mf"), `Insert 3MF (${r.filaments.length} filament${r.filaments.length>1?"s":""}, PLA, presets set)`, true);
+    if(pick("-model-placed.stl")) h += link(pick("-model-placed.stl"), "Your model as set up here (scaled / turned), STL");
     if(pick("-model-with-pocket.3mf")) h += link(pick("-model-with-pocket.3mf"), "Optional: your model with the pocket as a negative part (3MF, PETG preset)");
     if(pick("-pocket-on-model.stl")) h += link(pick("-pocket-on-model.stl"), "Optional: pocket shape as an STL, in your model's coordinates");
     if(pick("-pocket.svg")) h += link(pick("-pocket.svg"), "Optional: pocket outline as an SVG, true size");
@@ -453,6 +593,152 @@ $("#igo").onclick = async () => {
   }catch(e){ $("#ibusy").textContent = e.message; }
   $("#igo").disabled = false;
 };
+</script>
+<script type="importmap">{"imports":{"three":"/static/three/three.module.js","three/addons/":"/static/three/"}}</script>
+<script type="module">
+// 3D placement view: the model as the server has it set up (Z up, bed at z = lowest point), the chosen face outlined,
+// the logo image lying on it. Click a flat spot to pick it, drag the logo to move it. Positions go back through
+// window.place3d so the numbers in the form stay the one source of truth.
+import * as THREE from "three";
+import {OrbitControls} from "three/addons/OrbitControls.js";
+import {STLLoader} from "three/addons/STLLoader.js";
+
+const box = document.getElementById("v3d");
+const renderer = new THREE.WebGLRenderer({antialias: true});
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+box.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#20232a");
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight("#ffffff", "#40444c", 1.6));
+const sun = new THREE.DirectionalLight("#ffffff", 1.6);
+camera.add(sun); sun.position.set(0.3, 0.6, 1); scene.add(camera);
+
+const modelMat = new THREE.MeshStandardMaterial({color: "#9aa0aa", roughness: 0.75, metalness: 0, flatShading: true});
+let mesh = null, grid = null, faceGroup = null, logo = null, texUrl = null, state = null;
+const loader = new STLLoader(), texLoader = new THREE.TextureLoader();
+
+function resize(){
+  const w = box.clientWidth, h = box.clientHeight;
+  if(!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(box);
+
+function frameModel(){
+  const b = new THREE.Box3().setFromObject(mesh), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
+  controls.target.copy(c);
+  camera.position.copy(c).add(new THREE.Vector3(0.9, -1.4, 1.1).normalize().multiplyScalar(r * 3.2));
+  camera.near = r / 100; camera.far = r * 100; camera.updateProjectionMatrix();
+  if(grid) scene.remove(grid);
+  const g = Math.max(20, Math.ceil(r * 3 / 10) * 10);
+  grid = new THREE.GridHelper(g, g / 10, "#596070", "#363a44");
+  grid.rotation.x = Math.PI / 2; grid.position.set(c.x, c.y, b.min.z - 0.01);
+  scene.add(grid);
+}
+
+// face frame: origin + u (right) + v (up) + n (out), as the server defines it
+function frameMatrix(f){
+  const [u, v, n, o] = [f.u, f.v, f.normal, f.origin].map(a => new THREE.Vector3(...a));
+  return new THREE.Matrix4().makeBasis(u, v, n).setPosition(o);
+}
+function pathRings(d){   // "M x,y L x,y ... Z" (y = -up) -> [[Vector3]]
+  return d.split("Z").map(r => r.trim()).filter(Boolean).map(r =>
+    r.replace(/^M/, "").split(" L").map(p => { const [x, y] = p.split(",").map(Number); return new THREE.Vector3(x, -y, 0.04); }));
+}
+
+function draw(){
+  if(faceGroup){ scene.remove(faceGroup); faceGroup = null; }
+  if(!mesh) return;
+  modelMat.color.set(state?.modelColour || "#9aa0aa");
+  if(!state) return;
+  const f = state.face;
+  faceGroup = new THREE.Group();
+  faceGroup.matrixAutoUpdate = false; faceGroup.matrix.copy(frameMatrix(f));
+  for(const ring of pathRings(f.path))
+    faceGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineBasicMaterial({color: "#ffcc33"})));
+  const pivot = new THREE.Group();
+  pivot.position.set(state.px, state.py, 0.06); pivot.rotation.z = THREE.MathUtils.degToRad(state.rot);
+  if(texUrl !== state.img){
+    texUrl = state.img;
+    const t = texLoader.load(state.img, () => render());
+    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter;
+    if(logo) logo.material.map?.dispose();
+    logo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({map: t, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4}));
+  }
+  logo.scale.set(state.W, state.H, 1); logo.position.set(state.cu, state.cv, 0);
+  pivot.add(logo); faceGroup.add(pivot);
+  scene.add(faceGroup);
+  faceGroup.updateMatrixWorld(true);
+}
+
+let needs = true;
+function render(){ needs = true; }
+(function loop(){
+  requestAnimationFrame(loop);
+  if(controls.update() || needs){ renderer.render(scene, camera); needs = false; }
+})();
+controls.addEventListener("change", render);
+
+window.view3d = {
+  setModel(url, done){
+    loader.load(url, geo => {
+      geo.computeVertexNormals();
+      if(mesh){ scene.remove(mesh); mesh.geometry.dispose(); }
+      mesh = new THREE.Mesh(geo, modelMat);
+      scene.add(mesh); resize(); frameModel(); draw(); render(); done && done();
+    });
+  },
+  update(s){ state = s; draw(); render(); },
+};
+
+// picking and dragging
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function setRay(e){
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+}
+function onFace(f){   // where the ray meets the face's plane, in the face's (right, up) mm
+  const n = new THREE.Vector3(...f.normal), o = new THREE.Vector3(...f.origin);
+  const p = ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, o), new THREE.Vector3());
+  if(!p) return null;
+  p.sub(o);
+  return [p.dot(new THREE.Vector3(...f.u)), p.dot(new THREE.Vector3(...f.v))];
+}
+let down = null, drag = null;
+renderer.domElement.addEventListener("pointerdown", e => {
+  down = {x: e.clientX, y: e.clientY};
+  if(e.button !== 0 || !state || !logo) return;
+  setRay(e);
+  if(ray.intersectObject(logo).length){
+    const at = onFace(state.face), cur = window.place3d.current();
+    if(!at || !cur) return;
+    drag = {face: state.face, off: [at[0] - state.face.centre[0] - cur.dx, at[1] - state.face.centre[1] - cur.dy]};
+    controls.enabled = false; renderer.domElement.setPointerCapture(e.pointerId);
+  }
+});
+renderer.domElement.addEventListener("pointermove", e => {
+  if(!drag) return;
+  setRay(e);
+  const at = onFace(drag.face);
+  if(at) window.place3d.moved(at[0] - drag.face.centre[0] - drag.off[0], at[1] - drag.face.centre[1] - drag.off[1]);
+});
+renderer.domElement.addEventListener("pointerup", e => {
+  if(drag){ drag = null; controls.enabled = true; return; }
+  if(!down || !mesh || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
+  setRay(e);
+  const hit = ray.intersectObject(mesh)[0];
+  if(!hit) return;
+  const p = hit.point.clone();
+  window.place3d.picked(hit.faceIndex,
+    f => p.clone().sub(new THREE.Vector3(...f.origin)).dot(new THREE.Vector3(...f.u)),
+    f => p.clone().sub(new THREE.Vector3(...f.origin)).dot(new THREE.Vector3(...f.v)));
+});
 </script>
 </body>
 </html>

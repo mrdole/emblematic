@@ -1,2 +1,5 @@
+out/
 app/data/
 app/holders/
+__pycache__/
+.venv/

@@ -71,6 +71,128 @@ class Analysis:
     labels: np.ndarray         # H x W int (-1 outside)
     palette: list              # [(hex, fraction)]
     warnings: list = field(default_factory=list)
+    vector: list | None = None  # SVG input: exact shapes per palette entry, in pixel units of `labels`, y up (like potrace)
+
+
+# ---------------------------------------------------------------- SVG: exact shapes, no tracing
+
+def _ring_points(sub) -> np.ndarray:
+    """Points along one svgelements subpath: straight segments exactly, curves sampled."""
+    import svgelements as se
+    pts = []
+    for seg in sub:
+        if isinstance(seg, se.Move):
+            pts.append((seg.end.x, seg.end.y))
+        elif isinstance(seg, (se.Line, se.Close)):
+            if seg.end is not None:
+                pts.append((seg.end.x, seg.end.y))
+        else:
+            n = max(8, min(64, int(seg.length(error=1e-3) / 0.5) + 1)) if hasattr(seg, "length") else 16
+            for t in np.linspace(0, 1, n)[1:]:
+                p = seg.point(t)
+                pts.append((p.x, p.y))
+    return np.asarray(pts, float)
+
+
+def svg_shapes(data: bytes) -> tuple[list, list]:
+    """Filled shapes of an SVG, painted in order (later shapes cover earlier ones).
+    -> ([(hex, shapely geometry in SVG user units, y down)], warnings). Raises ValueError when the SVG uses something
+    that has no exact flat colour (gradients, patterns, images, see-through fills): the caller then rasterises."""
+    import svgelements as se
+    svg = se.SVG.parse(io.BytesIO(data), reify=True)
+    painted, warnings = [], []
+    for el in svg.elements():
+        if isinstance(el, se.Image):
+            raise ValueError("SVG contains a bitmap image")
+        if not isinstance(el, se.Shape) or not el.values.get("visibility", "visible") == "visible":
+            continue
+        if isinstance(el, (se.Text,)):
+            raise ValueError("SVG contains text (convert it to paths)")
+        path = se.Path(el)
+        if len(path) == 0:
+            continue
+        fill, stroke = el.fill, el.stroke
+        sw = float(el.stroke_width or 0) if stroke is not None and stroke.value is not None else 0
+        for colour, kind in ((fill, "fill"), (stroke, "stroke")):
+            if colour is None or colour.value is None or (kind == "stroke" and sw <= 0):
+                continue
+            if not isinstance(colour, se.Color):
+                raise ValueError("SVG uses a gradient or pattern")
+            if colour.alpha < 250 or float(el.values.get("opacity", 1) or 1) < 0.98:
+                raise ValueError("SVG has see-through colours")
+            rings = [_ring_points(s) for s in path.as_subpaths()]
+            if kind == "fill":
+                polys = [Polygon(r).buffer(0) for r in rings if len(r) >= 3]
+                g = shapely.GeometryCollection()
+                for p in polys:     # even-odd: a subpath inside another cuts a hole
+                    g = g.symmetric_difference(p)
+            else:
+                g = shapely.unary_union([shapely.LineString(r).buffer(sw / 2, cap_style="flat", join_style="mitre")
+                                         for r in rings if len(r) >= 2])
+            if not g.is_empty and g.area > 0:
+                painted.append(("#%02x%02x%02x" % (colour.red, colour.green, colour.blue), g))
+    if not painted:
+        raise ValueError("no filled shapes in the SVG")
+    # later shapes cover earlier ones; then one geometry per colour
+    out, above = [], shapely.GeometryCollection()
+    for hx, g in reversed(painted):
+        vis = g.difference(above)
+        above = above.union(g)
+        if not vis.is_empty:
+            out.append((hx, vis))
+    per = {}
+    for hx, g in out:
+        per[hx] = per.get(hx, shapely.GeometryCollection()).union(g)
+    return list(per.items()), warnings
+
+
+def analyze_vector(shapes: list, fill_holes: bool = True) -> Analysis:
+    """Analysis straight from SVG shapes: exact colours, exact outlines (pixel art keeps its square corners).
+    The raster parts (labels, preview) are drawn from the same shapes at WORK_PX."""
+    from PIL import ImageDraw
+    allg = shapely.unary_union([g for _, g in shapes])
+    x0, y0, x1, y1 = allg.bounds
+    s = (WORK_PX - 20) / max(x1 - x0, y1 - y0)
+    W, H = int(np.ceil((x1 - x0) * s)) + 20, int(np.ceil((y1 - y0) * s)) + 20
+    # SVG user units (y down) -> raster pixels (y down) -> potrace-style pixels (y up)
+    to_px = lambda g: affinity.affine_transform(g, [s, 0, 0, s, 10 - x0 * s, 10 - y0 * s])
+    to_up = lambda g: affinity.affine_transform(g, [1, 0, 0, -1, 0, H])
+    tot = allg.area
+    shapes = sorted(shapes, key=lambda t: -t[1].area)
+    shapes = [(hx, g) for hx, g in shapes if g.area / tot > 1e-5]
+    labels = np.full((H, W), -1)
+    for j, (hx, g) in enumerate(shapes):
+        im = Image.new("L", (W, H), 0)
+        dr = ImageDraw.Draw(im)
+        for p in _polys(to_px(g)):
+            dr.polygon([tuple(c) for c in p.exterior.coords], fill=255)
+            for r in p.interiors:
+                dr.polygon([tuple(c) for c in r.coords], fill=0)
+        labels[np.asarray(im) > 127] = j
+    sil = labels >= 0
+    if fill_holes:
+        filled = ndimage.binary_fill_holes(sil)
+        holes = filled & ~sil
+        if holes.any():   # a hole inside the logo gets the colour around it (nearest labelled pixel)
+            _, (iy, ix) = ndimage.distance_transform_edt(~sil, return_indices=True)
+            labels[holes] = labels[iy[holes], ix[holes]]
+        sil = filled
+    rgb = np.full((H, W, 3), 255, np.uint8)
+    for j, (hx, _) in enumerate(shapes):
+        rgb[labels == j] = [int(hx[1:3], 16), int(hx[3:5], 16), int(hx[5:7], 16)]
+    palette = [(hx, float((labels == j).sum() / max(1, sil.sum()))) for j, (hx, _) in enumerate(shapes)]
+    vector = [to_up(to_px(g)) for _, g in shapes]
+    if fill_holes:
+        outer = shapely.unary_union([Polygon(p.exterior) for p in _polys(shapely.unary_union(vector))])
+        holes = outer.difference(shapely.unary_union(vector))
+        if not holes.is_empty and holes.area > 1e-6:   # give each hole to the colour it touches most
+            for h in _polys(holes):
+                j = max(range(len(vector)), key=lambda j: vector[j].buffer(0.5).intersection(h.boundary).length)
+                vector[j] = vector[j].union(h)
+    warnings = []
+    if len(palette) > 4:
+        warnings.append(f"{len(palette)} colours found; CANVAS has 4 lanes, so map some to the same filament")
+    return Analysis(rgb, sil, labels, palette, warnings, vector)
 
 
 def analyze(im: Image.Image, k: int | None = None, fill_holes: bool = True) -> Analysis:
@@ -130,6 +252,31 @@ def analyze(im: Image.Image, k: int | None = None, fill_holes: bool = True) -> A
     if len(palette) > 4:
         warnings.append(f"{len(palette)} colours found; CANVAS has 4 lanes, so map some to the same filament")
     return Analysis(rgb.astype(np.uint8), sil, lab2, palette, warnings)   # rgb: see-through pixels are white
+
+
+def drop_colours(an: Analysis, filaments: list | None) -> tuple[Analysis, list | None]:
+    """Leave out the palette colours whose filament is "none": their area is not printed (it is cut out of the
+    logo, not filled). -> (analysis without them, filament list without them)."""
+    if not filaments or "none" not in [f.lower() for f in filaments]:
+        return an, filaments
+    keep = [j for j, f in enumerate(filaments) if f.lower() != "none"]
+    if not keep:
+        raise ValueError("every colour is left out: keep at least one")
+    remap = np.full(len(an.palette) + 1, -1)      # index -1 (outside) stays -1 through remap[-1]
+    remap[keep] = np.arange(len(keep))
+    labels = remap[an.labels]
+    sil = an.sil & (labels >= 0)
+    if not sil.any():
+        raise ValueError("nothing is left of the logo once those colours are left out")
+    rgb = an.rgb.copy()
+    rgb[~sil] = 255
+    tot = sil.sum()
+    palette = [(an.palette[j][0], float((labels == i).sum() / tot)) for i, j in enumerate(keep)]
+    vector = [an.vector[j] for j in keep] if an.vector is not None else None
+    dropped = len(an.palette) - len(keep)
+    warnings = [w for w in an.warnings if "CANVAS has 4 lanes" not in w]
+    warnings.append(f"{dropped} colour{'s' if dropped > 1 else ''} left out (not printed)")
+    return Analysis(rgb, sil, labels, palette, warnings, vector), [filaments[j] for j in keep]
 
 
 def preview_png(an: Analysis, colours: list[str] | None = None) -> bytes:
@@ -287,11 +434,15 @@ def partition(an: Analysis, fil, order, backing, width, mirror, min_feature, ins
     centre of its bounding circle. inset > 0 shrinks the outline by that much per side before splitting.
     -> (exact outline, outline used (shrunk), {filament: region}, everything that isn't backing, filament order)."""
     warnings = warnings if warnings is not None else []
-    with tempfile.TemporaryDirectory() as t:
-        tmp = Path(t)
-        sil = _trace(an.sil, tmp)
-        masks = {f: np.isin(an.labels, [j for j, g in enumerate(fil) if g == f]) for f in order}
-        traced = {f: _trace(m, tmp) for f, m in masks.items() if f != backing}
+    if an.vector is not None:   # SVG: the exact shapes, nothing traced
+        sil = shapely.unary_union(an.vector)
+        traced = {f: shapely.unary_union([an.vector[j] for j, g in enumerate(fil) if g == f]) for f in order if f != backing}
+    else:
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            sil = _trace(an.sil, tmp)
+            masks = {f: np.isin(an.labels, [j for j, g in enumerate(fil) if g == f]) for f in order}
+            traced = {f: _trace(m, tmp) for f, m in masks.items() if f != backing}
 
     x0, y0, x1, y1 = sil.bounds
     s = width / (x1 - x0)

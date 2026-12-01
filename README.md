@@ -50,6 +50,32 @@ type right / up / turn / width), and to check the fit.
   `<name>-model-with-pocket.3mf` (your model plus that solid as an OrcaSlicer **negative part**, PETG preset; Orca does the cut
   when it slices). In Orca: right-click the model > Add negative part > Load, or open the 3MF.
 
+### Model library, 3D view, inlay (since 2026-12-01)
+- **Model library:** step 3's *Model* menu lists saved models (`/data/models` on the CT, kept across deploys) and the
+  holders. Tick *Save it in the model library* when uploading to add one. Remove one by deleting its file there.
+- **3D view** (three.js 0.187, vendored in `app/static/three/`, no CDN): orbit/zoom/pan; **click any flat spot** to put the logo
+  there (the clicked triangle's index goes to `POST /api/jobs/{job}/face_at`, which returns that plane's face, even a small
+  one not in the top-8 list); **drag the logo** across its face. The numbers (right/up/turn/width) stay the truth; the
+  flat face view is still under *Flat view of the face*.
+- **Model set-up:** turn 90° about X/Y/Z, *Lay this face on the bed*, scale %, reset (`POST .../model/transform`). The job keeps
+  the original file plus `model.json` (scale, 3×3 rotation); every step uses the placed model (`insert.place_model`: turned,
+  scaled, lowest point z 0, centred). An untouched model is used as uploaded. Faces are named by a plane key (`k<nx>_<ny>_<nz>_<d>`),
+  which changes when the model is turned or scaled, so the page re-picks a face after each change. Builds with a changed model
+  also export `<name>-model-placed.stl`.
+- **Output: Inlay into the model** (`insert.build_inlay`): the model with each logo colour sunk `inlay_depth` (0.6 mm) into the
+  face, flush. One 3MF object: the model on filament 1 (*Model filament* colour), the logo colours on 2..4 (each part = model ∩
+  the colour's prism, the body = model − all prisms, manifold3d). A logo colour equal to the model filament isn't cut. Needs a
+  watertight model; model + logo colours ≤ 4. On the bottom face the colours are the first layers (best); on a side every layer
+  swaps filament (it says so).
+- **SVG logos with Auto colours use the exact shapes** (`badge.svg_shapes` + `analyze_vector`, svgelements): fill colours as
+  they are, painted order, strokes as outlines, no potrace, no smoothing, so pixel art keeps square corners. Gradients,
+  see-through fills, text or embedded bitmaps fall back to tracing (the page says so). Picking a colour count traces as before.
+
+Checked 2026-12-01 against a local server (API only; the page in a browser not yet): Win95 Bluetooth icon
+(`../esp32-case/art/`) inlaid 23 mm wide, 0.6 mm deep, in the ESP32 blank lid's outer face, grey lid + black/blue/white:
+all parts watertight, `bin/slice` 21 min 5.4 g, colour tool changes only in the first layers. Turn/scale/lay-flat, face
+picking by triangle, the 5-filament refusal, insert mode on a scaled model and the old `face` id requests all work.
+
 ### Depth modes
 | Mode | What | Prints | Use for |
 |---|---|---|---|
