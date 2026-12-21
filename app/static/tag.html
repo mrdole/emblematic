@@ -160,12 +160,14 @@ for (const id of ["name", "name2", "qr", "font", "lsize", "hole", "icon", "logos
   soon();
 });
 $("up").onclick = () => $("file").click();
-$("nologo").onclick = () => { hasLogo = false; $("icon").value = ""; drawLogo(); soon(0); };
+$("nologo").onclick = () => { picked++; hasLogo = false; $("icon").value = ""; drawLogo(); soon(0); };
+let picked = 0;          /* quick picks: a slower earlier logo never replaces a later choice */
 async function useFile(f) {
-  const d = new FormData(); d.append("file", f); d.append("fill_holes", "false");
+  const n = ++picked;
+  const d = new FormData(); d.append("file", f);
   $("lname").textContent = "Reading…";
-  try { job = (await api("/api/analyze", {method: "POST", body: d})).job; hasLogo = true; custom = false; $("icon").value = ""; $("lname").textContent = f.name.replace(/\.\w+$/, ""); drawLogo(); await preview(); }
-  catch (e) { drawLogo(); say([e.message], true); }
+  try { const r = await api("/api/tag/logo", {method: "POST", body: d}); if (n !== picked) return; job = r.job; hasLogo = true; custom = false; $("icon").value = ""; $("lname").textContent = f.name.replace(/\.\w+$/, ""); drawLogo(); await preview(); }
+  catch (e) { if (n !== picked) return; drawLogo(); say([e.message], true); }
 }
 $("file").onchange = async () => { if ($("file").files[0]) await useFile($("file").files[0]); $("file").value = ""; };
 $("make").onclick = async () => {
@@ -196,7 +198,7 @@ try {
     $("qr").value = f.qr || ""; $("icon").value = f.icon || ""; ref = f.ref || ""; hasLogo = !!f.logo; autoSize();
   }
   draw(); preview();
-  iconPicker($("picker"), {file: useFile, names: () => o.icons, icon: n => { hasLogo = false; $("icon").value = n; drawLogo(); soon(0); }});
+  iconPicker($("picker"), {file: useFile, names: () => o.icons, icon: n => { picked++; hasLogo = false; $("icon").value = n; drawLogo(); soon(0); }});
 } catch (e) { say([e.message], true); }
 </script>
 </body>

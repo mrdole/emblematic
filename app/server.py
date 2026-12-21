@@ -12,6 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from functools import lru_cache
 from pathlib import Path
 
 import trimesh
@@ -459,9 +460,14 @@ def library(pack: str = "", q: str = ""):
     return [p for p in items if json.loads(_library_get("/api/library", pack=p["id"]) or "[]")]     # no empty packs
 
 
+@lru_cache(maxsize=3000)
+def _picture(id: str, px: int):
+    return _library_get("/library/thumb", id=id, px=px)
+
+
 @app.get("/api/library/picture")
 def library_picture(id: str, px: int = 64):
-    data = _library_get("/library/thumb", id=id, px=max(16, min(1024, px)))
+    data = _picture(id, max(16, min(1024, px)))
     if not data:
         raise HTTPException(404, "this server has no icon library")
     return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
@@ -512,6 +518,25 @@ def tag_fill(job: str):
     return json.loads(p.read_text()) if p.exists() else {}
 
 
+@lru_cache(maxsize=16)
+def _tag_logo(d: Path):
+    """The job's logo, analysed once: the preview asks for it again on every change. (A new logo is a new job.)"""
+    data = (d / json.loads((d / "meta.json").read_text())["image"]).read_bytes()
+    return tag.pixel_art(data) or _analysis(d, None, False)[1]
+
+
+@app.post("/api/tag/logo")
+async def tag_logo(file: UploadFile = File(...)):
+    _cleanup()
+    data = await file.read()
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "picture too big (25 MB max)")
+    d = JOBS / uuid.uuid4().hex[:12]
+    d.mkdir()
+    _save_logo(d, file.filename or "logo.png", data)
+    return {"job": d.name}
+
+
 class Slot(BaseModel):
     colour: str
     material: str = "PLA"
@@ -560,8 +585,7 @@ def make_tag(r: TagReq):
     d = _job(r.job) if r.job else None
     if d is not None and r.logo and (d / "meta.json").exists():
         try:
-            data = (d / json.loads((d / "meta.json").read_text())["image"]).read_bytes()
-            an = tag.pixel_art(data) or _analysis(d, None, False)[1]
+            an = _tag_logo(d)
         except Exception as e:
             raise HTTPException(400, f"couldn't read that logo: {e}")
     slots = [s.model_dump() for s in r.slots]

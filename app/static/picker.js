@@ -27,18 +27,27 @@ window.iconPicker = async function (box, opt) {
   const grid = E("div", {className: "pk-grid"}), note = E("div", {className: "pk-note", textContent: trouble}), more = E("button", {type: "button", textContent: "Show more", hidden: true});
   more.style.marginTop = "8px";
   box.replaceChildren(q, chips, grid, note, more);
-  let list = [], shown = 0, asked = 0, timer;
+  let list = [], shown = 0, asked = 0, taps = 0, timer;
   const material = words => (opt.names?.() || []).filter(n => words.every(w => n.includes(w))).map(n => ({id: n, name: n.replaceAll("_", " "), icon: true}));
+  /* Only pictures in view are asked for, and one that scrolls away (or is replaced) before it arrived is dropped:
+     a pack can hold 1,700 of them, and the page's own requests would wait behind the queue. */
+  const eye = new IntersectionObserver(es => es.forEach(({target: i, isIntersecting}) => {
+    if (isIntersecting) { if (!i.src) i.src = i.dataset.src; } else if (i.src && !i.complete) i.removeAttribute("src");
+  }), {root: grid, rootMargin: "120px"});
+  const seen = (i, src) => { i.dataset.src = src; eye.observe(i); return i; };
+  const clear = () => { grid.querySelectorAll("img").forEach(i => { eye.unobserve(i); if (!i.complete) i.removeAttribute("src"); }); grid.replaceChildren(); };
   function tile(it) {
     const b = E("button", {type: "button", title: it.name + (it.pack ? ` (${it.pack})` : "")},
-      it.icon ? E("i", {textContent: it.id}) : E("img", {loading: "lazy", alt: "", src: "/api/library/picture?id=" + encodeURIComponent(it.id)}), E("span", {textContent: it.name}));
+      it.icon ? E("i", {textContent: it.id}) : seen(E("img", {alt: "", fetchPriority: "low"}), "/api/library/picture?id=" + encodeURIComponent(it.id)), E("span", {textContent: it.name}));
     if (it.icon) b.firstChild.setAttribute("aria-hidden", "true");
     b.onclick = async () => {
+      const mine = ++taps;
       grid.querySelectorAll(".on").forEach(x => x.classList.remove("on")); b.classList.add("on");
       if (it.icon) return opt.icon(it.id);
       try {
         note.textContent = "";
         const png = await (await get("/api/library/picture?px=1024&id=" + encodeURIComponent(it.id))).blob();
+        if (mine !== taps) return;           /* another one was tapped while this loaded */
         await opt.file(new File([png], it.name.replace(/[^\w -]+/g, "") + ".png", {type: "image/png"}));
       } catch (e) { note.textContent = e.message; }
     };
@@ -50,8 +59,8 @@ window.iconPicker = async function (box, opt) {
     const n = ++asked;
     chips.querySelectorAll("button").forEach(c => { c.classList.toggle("on", c === chip); c.setAttribute("aria-pressed", String(c === chip)); });
     note.textContent = "Loading…";
-    try { const l = await load(); if (n !== asked) return; list = l; shown = 0; grid.replaceChildren(); grid.scrollTop = 0; grow(); }
-    catch (e) { if (n === asked) { grid.replaceChildren(); more.hidden = true; note.textContent = e.message; } }
+    try { const l = await load(); if (n !== asked) return; list = l; shown = 0; clear(); grid.scrollTop = 0; grow(); }
+    catch (e) { if (n === asked) { clear(); more.hidden = true; note.textContent = e.message; } }
   }
   const openPack = (p, chip) => { q.value = ""; return show(async () => p.id === M ? material([]) : (await get("/api/library?pack=" + encodeURIComponent(p.id))).json(), chip); };
   for (const p of all) { const c = E("button", {type: "button", textContent: p.name}); c.onclick = () => openPack(p, c); chips.append(c); }
