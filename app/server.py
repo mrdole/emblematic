@@ -8,6 +8,9 @@ import os
 import re
 import shutil
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -31,6 +34,7 @@ MAX_UPLOAD = 25 * 1024 * 1024
 
 app = FastAPI(title="Emblematic")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+app.mount("/fonts", StaticFiles(directory=HERE / "fonts"), name="fonts")
 
 
 def _job(job: str) -> Path:
@@ -427,6 +431,40 @@ def build_insert(r: InsertReq):
         return insert.build(an, opt, model, out, _slug(r.name or meta["name"]))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- icon library (optional): pictures from another server
+# ICON_LIBRARY_URL answers GET /api/library (packs [{id, name}]), ?pack=<id> or ?q=<words> (pictures [{id, name}]) and
+# /library/thumb?id=<id>&px=<size> (PNG). Only that server is asked; the browser never names a host.
+
+def _library_get(path: str, **q):
+    base = os.environ.get("ICON_LIBRARY_URL", "").rstrip("/")
+    if not base:
+        return None
+    try:
+        with urllib.request.urlopen(f"{base}{path}?{urllib.parse.urlencode(q)}", timeout=10) as r:
+            return r.read(MAX_UPLOAD)
+    except urllib.error.HTTPError as e:
+        raise HTTPException(404 if e.code == 404 else 502, "the icon library doesn't have that")
+    except OSError:
+        raise HTTPException(502, "the icon library didn't answer")
+
+
+@app.get("/api/library")
+def library(pack: str = "", q: str = ""):
+    data = _library_get("/api/library", **({"pack": pack} if pack else {"q": q} if q else {}))
+    items = json.loads(data) if data else []
+    if pack or q:
+        return items
+    return [p for p in items if json.loads(_library_get("/api/library", pack=p["id"]) or "[]")]     # no empty packs
+
+
+@app.get("/api/library/picture")
+def library_picture(id: str, px: int = 64):
+    data = _library_get("/library/thumb", id=id, px=max(16, min(1024, px)))
+    if not data:
+        raise HTTPException(404, "this server has no icon library")
+    return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
 
 # ---------------------------------------------------------------- tags (tag.py): name + QR + logo on a plate

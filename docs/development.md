@@ -33,6 +33,9 @@ part > Load" keeps the STL's position is untested, the model-with-pocket 3MF is 
 - `SPOOLMAN_URL=http://host:7912` (environment) makes the slots follow Spoolman: spools whose location is `Slot 1`..`Slot 4`.
   Preset per slot: spool extra field `tuned_preset`, else `<vendor> <material> @ECC`, else `Elegoo <material> @ECC`, from
   `templates/filaments.json` (resolved OrcaSlicer filament presets). Without it the page starts with four default colours.
+- `ICON_LIBRARY_URL=http://host:port` (environment) adds an icon library to all three modes. That server answers
+  `GET /api/library` (packs `[{id, name}]`), `?pack=<id>` / `?q=<words>` (pictures `[{id, name}]`) and
+  `/library/thumb?id=<id>&px=<size>` (PNG). Without it: uploads, plus the bundled Material icons on the tag page.
 - Another web page opens it filled in with a normal multipart form: `POST /tag` with `name`, `qr`, `icon` (Material icon name)
   or `logo` (picture file), and `ref` (goes in the file name).
 - Upper-case links (`HTTP://HOST/1`) give a smaller QR code. Dots are 1.2 mm; codes were read back with zbarimg.

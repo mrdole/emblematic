@@ -70,9 +70,10 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
 
   <section class="card">
     <h2>Logo</h2>
-    <div class="row"><button id="up">Choose a picture</button><button id="nologo" hidden>Remove logo</button><span class="mute" id="lname"></span>
+    <div class="row"><button id="up">Upload a picture</button><button id="nologo" hidden>No logo</button><span class="mute" id="lname"></span>
       <input type="file" id="file" accept=".png,.jpg,.jpeg,.webp,.svg" hidden></div>
-    <label class="f" id="iconf" style="margin-top:12px"><span>Or an icon by name</span><input type="text" id="icon" list="icons" autocomplete="off" autocapitalize="off" placeholder="photo_camera"><datalist id="icons"></datalist></label>
+    <div id="picker" style="margin-top:14px"></div>
+    <label class="f" id="iconf" hidden style="margin-top:12px"><span>Icon</span><input type="text" id="icon" list="icons" autocomplete="off" autocapitalize="off" placeholder="photo_camera"><datalist id="icons"></datalist></label>
     <label class="f" id="lsf" style="margin-top:12px"><span>Logo size (mm, longest side)</span><input type="number" id="logosize" min="8" max="80" step="1" value="24"></label>
     <div id="lcols"></div>
   </section>
@@ -84,6 +85,7 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
     <details><summary>Change what's in each slot</summary><div id="slots"></div></details>
   </section>
 </main>
+<script src="/static/picker.js"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -125,8 +127,9 @@ function draw() {
   }));
 }
 function drawLogo() {
-  $("nologo").hidden = !hasLogo; $("iconf").hidden = hasLogo; $("lsf").hidden = !hasLogo && !$("icon").value.trim();
-  $("up").textContent = hasLogo ? "Choose another picture" : "Choose a picture";
+  const icon = $("icon").value.trim();
+  $("nologo").hidden = $("lsf").hidden = !hasLogo && !icon;
+  if (!hasLogo) $("lname").textContent = icon.replaceAll("_", " ");
   $("lcols").replaceChildren(...(hasLogo ? palette : []).map((h, i) => role(`<i class="dot" style="background:${esc(h)}"></i>Logo colour ${i + 1}`,
     picker(logoMap[i], v => { logoMap = logoMap.slice(); logoMap[i] = v; custom = true; }, `Logo colour ${i + 1}`, true))));
 }
@@ -157,15 +160,14 @@ for (const id of ["name", "name2", "qr", "font", "lsize", "hole", "icon", "logos
   soon();
 });
 $("up").onclick = () => $("file").click();
-$("nologo").onclick = () => { hasLogo = false; $("lname").textContent = ""; drawLogo(); soon(0); };
-$("file").onchange = async () => {
-  const f = $("file").files[0]; if (!f) return;
+$("nologo").onclick = () => { hasLogo = false; $("icon").value = ""; drawLogo(); soon(0); };
+async function useFile(f) {
   const d = new FormData(); d.append("file", f); d.append("fill_holes", "false");
   $("lname").textContent = "Reading…";
-  try { job = (await api("/api/analyze", {method: "POST", body: d})).job; hasLogo = true; custom = false; $("lname").textContent = f.name; drawLogo(); await preview(); }
-  catch (e) { $("lname").textContent = ""; say([e.message], true); }
-  $("file").value = "";
-};
+  try { job = (await api("/api/analyze", {method: "POST", body: d})).job; hasLogo = true; custom = false; $("icon").value = ""; $("lname").textContent = f.name.replace(/\.\w+$/, ""); drawLogo(); await preview(); }
+  catch (e) { drawLogo(); say([e.message], true); }
+}
+$("file").onchange = async () => { if ($("file").files[0]) await useFile($("file").files[0]); $("file").value = ""; };
 $("make").onclick = async () => {
   $("make").disabled = true; $("make").textContent = "Making it…";
   try {
@@ -194,6 +196,7 @@ try {
     $("qr").value = f.qr || ""; $("icon").value = f.icon || ""; ref = f.ref || ""; hasLogo = !!f.logo; autoSize();
   }
   draw(); preview();
+  iconPicker($("picker"), {file: useFile, names: () => o.icons, icon: n => { hasLogo = false; $("icon").value = n; drawLogo(); soon(0); }});
 } catch (e) { say([e.message], true); }
 </script>
 </body>

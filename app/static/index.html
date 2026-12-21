@@ -76,6 +76,7 @@ select{max-width:100%}
   <section class="card">
     <h2><span>1</span>Logo</h2>
     <div id="drop" class="drop">Drop a PNG, JPG or SVG here, or click to choose<input id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg" hidden></div>
+    <details id="lib"><summary>Or pick from the icon library</summary><div id="picker"></div></details>
     <div class="row">
       <label>Colours <select id="k"><option value="0">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
       <label><input type="checkbox" id="fill" checked> Fill enclosed holes</label>
@@ -221,6 +222,7 @@ select{max-width:100%}
     </details>
   </section>
 </main>
+<script src="/static/picker.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const QUICK = ["#ffffff","#000000","#0a1a2a","#800000","#c8102e","#ff6a00","#ffd100","#00a651","#00d8e0","#1f4fd8","#7a3fbf","#8a8d91"];
@@ -242,6 +244,7 @@ drop.ondragover = e => {e.preventDefault(); drop.classList.add("over");};
 drop.ondragleave = () => drop.classList.remove("over");
 drop.ondrop = e => {e.preventDefault(); drop.classList.remove("over"); if(e.dataTransfer.files[0]) analyze(e.dataTransfer.files[0]);};
 file.onchange = () => file.files[0] && analyze(file.files[0]);
+iconPicker($("#picker"), {file: f => analyze(f)}).then(() => { $("#lib").hidden = $("#picker").hidden; });
 $("#k").onchange = () => job && analyze();
 $("#fill").onchange = () => job && analyze();
 
