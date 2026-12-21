@@ -21,10 +21,11 @@ jobs:
           python -m py_compile app/*.py
           python - <<'PY'
           import re
-          s = open("app/static/index.html").read()
-          open("page.mjs", "w").write("\n".join(x for t, x in re.findall(r"<script([^>]*)>(.*?)</script>", s, re.S) if "importmap" not in t))
+          for n in ("index", "tag"):
+              s = open(f"app/static/{n}.html").read()
+              open(f"{n}.mjs", "w").write("\n".join(x for t, x in re.findall(r"<script([^>]*)>(.*?)</script>", s, re.S) if "importmap" not in t))
           PY
-          node --check page.mjs
+          node --check index.mjs && node --check tag.mjs
   image:
     needs: check
     if: github.event_name == 'push'

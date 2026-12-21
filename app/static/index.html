@@ -46,6 +46,7 @@ ol{padding-left:20px;margin:6px 0} .mute{color:var(--mute);font-size:13px}
 .cl.off .sw,.cl.off input[type=color],.cl.off .chips{opacity:.3}
 .tabs{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:10px}
 .tabs button{border:0;border-radius:0;background:var(--card);padding:8px 14px}
+.tabs a{padding:8px 14px;color:var(--ink);text-decoration:none;background:var(--card)}
 .tabs button.on{background:var(--acc);color:#fff;font-weight:600}
 .modes{display:grid;gap:8px;margin:8px 0}
 @media(min-width:560px){.modes{grid-template-columns:1fr 1fr 1fr}}
@@ -69,7 +70,7 @@ select{max-width:100%}
 <header>
   <h1>Emblematic</h1>
   <p id="lead">Turn a logo into a multi-colour PLA badge that presses into a pocket in the bottom of a print.</p>
-  <div class="tabs" id="tabs"><button data-m="badge" class="on">Badge + holder</button><button data-m="model">Insert for a model</button></div>
+  <div class="tabs" id="tabs"><button data-m="badge" class="on">Badge + holder</button><button data-m="model">Insert for a model</button><a href="/tag">Name tag</a></div>
 </header>
 <main>
   <section class="card">

@@ -13,12 +13,13 @@ from pathlib import Path
 
 import trimesh
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import badge
 import insert
+import tag
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR") or ("/data" if Path("/data").is_dir() else HERE / "data"))
@@ -426,6 +427,128 @@ def build_insert(r: InsertReq):
         return insert.build(an, opt, model, out, _slug(r.name or meta["name"]))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- tags (tag.py): name + QR + logo on a plate
+
+@app.get("/tag", response_class=HTMLResponse)
+def tag_page():
+    return (HERE / "static" / "tag.html").read_text()
+
+
+@app.post("/tag")
+async def tag_from_elsewhere(name: str = Form(""), qr: str = Form(""), icon: str = Form(""), ref: str = Form(""),
+                             logo: UploadFile | None = File(None)):
+    """Another web page's form can open the tag page filled in: name, qr (the link), icon (a Material icon name) or a
+    logo picture, and ref (its own id for the thing; it goes in the file name)."""
+    _cleanup()
+    job = uuid.uuid4().hex[:12]
+    d = JOBS / job
+    d.mkdir()
+    fill = {"name": name[:80], "qr": qr[:300], "icon": icon[:60] if icon in tag.icons() else "", "ref": ref[:20], "logo": False}
+    if logo is not None and logo.filename:
+        data = await logo.read()
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "logo too big (25 MB max)")
+        _save_logo(d, logo.filename, data)
+        fill["logo"] = bool(data)
+    (d / "tag.json").write_text(json.dumps(fill))
+    return RedirectResponse(f"/tag?job={job}", status_code=303)
+
+
+def _save_logo(d: Path, filename: str, data: bytes):
+    ext = Path(filename).suffix.lower()
+    ext = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".png"
+    (d / f"source{ext}").write_bytes(data)
+    (d / "meta.json").write_text(json.dumps({"image": f"source{ext}", "name": _slug(filename)}))
+
+
+@app.get("/api/tag/options")
+def tag_options():
+    return {**tag.slots(), "fonts": list(tag.FONTS), "icons": sorted(tag.icons())}
+
+
+@app.get("/api/tag/fill/{job}")
+def tag_fill(job: str):
+    p = _job(job) / "tag.json"
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+class Slot(BaseModel):
+    colour: str
+    material: str = "PLA"
+    name: str = ""
+    grams: float | None = None
+    preset: str = ""
+
+
+class TagReq(BaseModel):
+    job: str = ""                     # holds the logo; "" = no logo
+    logo: bool = True
+    name: str
+    name2: str = ""
+    qr: str = ""
+    icon: str = ""
+    ref: str = ""
+    font: str = "Titan One"
+    size: float = 16
+    logo_size: float = 24
+    hole: bool = True
+    base: int = 3
+    letters: int = 4
+    outline_slot: int = 2
+    qr_light: int = 4
+    qr_dark: int = 2
+    logo_map: list[int | str] = []
+    slots: list[Slot]
+    make: bool = False                # also write the 3MF
+
+
+@app.post("/api/tag")
+def make_tag(r: TagReq):
+    if len(r.slots) != 4 or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", s.colour) for s in r.slots):
+        raise HTTPException(400, "four filament colours (#rrggbb) are needed")
+    if r.font not in tag.FONTS:
+        raise HTTPException(400, "unknown font")
+    for v, lo, hi, what in ((r.size, 8, 40, "letter height"), (r.logo_size, 8, 80, "logo size")):
+        if not lo <= v <= hi:
+            raise HTTPException(400, f"{what} must be between {lo} and {hi} mm")
+    if not all(n in (1, 2, 3, 4) for n in (r.base, r.letters, r.outline_slot, r.qr_light, r.qr_dark)) or \
+            not all(str(n) in ("1", "2", "3", "4", "none") for n in r.logo_map):
+        raise HTTPException(400, "slots are 1 to 4")
+    if len(r.name) > 80 or len(r.name2) > 80 or len(r.qr) > 300:
+        raise HTTPException(400, "that text is too long")
+    an = None
+    d = _job(r.job) if r.job else None
+    if d is not None and r.logo and (d / "meta.json").exists():
+        try:
+            data = (d / json.loads((d / "meta.json").read_text())["image"]).read_bytes()
+            an = tag.pixel_art(data) or _analysis(d, None, False)[1]
+        except Exception as e:
+            raise HTTPException(400, f"couldn't read that logo: {e}")
+    slots = [s.model_dump() for s in r.slots]
+    opt = tag.TagOptions(r.name, r.name2, r.qr.strip(), r.icon.strip(), r.font, r.size, r.logo_size, hole=r.hole, base=r.base,
+                         letters=r.letters, outline_slot=r.outline_slot, qr_light=r.qr_light, qr_dark=r.qr_dark, logo=r.logo_map)
+    try:
+        p = tag.plan(opt, slots, an)
+        res = {"svg": tag.preview_svg(p, slots), "size": [round(p["w"]), round(p["h"]), tag.Z_TOP], "warnings": p["warnings"],
+               "palette": [h for h, _ in an.palette] if an else [], "logo_map": p["logo"]}
+        if r.make:
+            if d is None:
+                _cleanup()
+                d = JOBS / uuid.uuid4().hex[:12]
+                d.mkdir()
+            out = d / "out"
+            shutil.rmtree(out, ignore_errors=True)
+            out.mkdir()
+            title = " ".join(f"{r.name} {r.name2}".split())
+            ref = re.sub(r"[^A-Za-z0-9]+", "", r.ref)
+            f = f"{ref + '-' if ref else ''}{re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:40] or 'tag'}-tag.3mf"
+            tag.build(p, slots, f"{title} tag", out / f)
+            res.update(job=d.name, file=f)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return res
 
 
 @app.get("/api/jobs/{job}/files/{fname}")

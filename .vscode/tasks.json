@@ -12,8 +12,8 @@
     {
       "label": "check: page script parses",
       "type": "shell",
-      "command": "python3 -c 'import re,sys;s=open(\"app/static/index.html\").read();open(\"/tmp/emblematic-page.mjs\",\"w\").write(\"\\n\".join(x for t,x in re.findall(r\"<script([^>]*)>(.*?)</script>\",s,re.S) if \"importmap\" not in t))' && node --check /tmp/emblematic-page.mjs && python3 -m py_compile app/*.py && echo ok",
-      "detail": "Syntax-checks the page's JavaScript (node --check) and the Python modules.",
+      "command": "for n in index tag; do python3 -c 'import re,sys;s=open(sys.argv[1]).read();print(\"\\n\".join(x for t,x in re.findall(r\"<script([^>]*)>(.*?)</script>\",s,re.S) if \"importmap\" not in t))' app/static/$n.html > /tmp/emblematic-$n.mjs && node --check /tmp/emblematic-$n.mjs || exit 1; done; python3 -m py_compile app/*.py && echo ok",
+      "detail": "Syntax-checks both pages' JavaScript (node --check) and the Python modules.",
       "problemMatcher": []
     },
     {

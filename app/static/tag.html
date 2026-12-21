@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="darkreader-lock">
+<title>Name tag · Emblematic</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2230;--mute:#667;--line:#d9dce3;--acc:#0a7cff;--warn:#b25b00;--warnbg:#fff4e5;--err:#a00;--errbg:#ffe5e5}
+@media (prefers-color-scheme:dark){:root{--bg:#14161b;--card:#1d2027;--ink:#e8eaf0;--mute:#9aa0ad;--line:#333845;--acc:#4ea1ff;--warn:#ffb35c;--warnbg:#3a2a14;--err:#ff9d9d;--errbg:#3a1a1a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header,main{max-width:760px;margin:auto;padding:16px}
+header{padding-bottom:0} h1{margin:0;font-size:22px} header p{margin:4px 0 0;color:var(--mute)}
+main{display:grid;gap:14px}
+.tabs{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:10px;font-size:15px}
+.tabs a{padding:8px 14px;color:var(--ink);text-decoration:none;background:var(--card)}
+.tabs a.on{background:var(--acc);color:#fff;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{margin:0 0 10px;font-size:16px}
+#show{position:sticky;top:0;z-index:2}
+#svg svg{display:block;width:100%;max-height:34vh}
+#svg{min-height:60px}
+.f{display:block;margin:0 0 12px} .f span{display:block;color:var(--mute);font-size:14px;margin-bottom:3px}
+input[type=text],input[type=number],select{font:inherit;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+button,.btn{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
+.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute);font-size:14px}
+.warn,.err{border-radius:8px;padding:8px 10px;margin:8px 0 0;font-size:14px;background:var(--warnbg);color:var(--warn)}
+.err{background:var(--errbg);color:var(--err)}
+.role{display:flex;align-items:center;gap:8px;margin:0 0 10px} .role>span{flex:1}
+.pick{display:flex;gap:6px}
+.pick button{width:40px;height:40px;padding:0;border-radius:8px;border:1px solid var(--line);font-size:13px;font-weight:700}
+.pick button.on{outline:3px solid var(--acc);outline-offset:1px}
+.slot{display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:center;margin:0 0 8px}
+input[type=color]{width:44px;height:34px;border:1px solid var(--line);border-radius:6px;padding:0;background:none}
+summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-child(2){margin-top:12px}
+.dot{display:inline-block;width:18px;height:18px;border-radius:5px;border:1px solid #8886;vertical-align:-4px;margin-right:6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Emblematic</h1>
+  <p>A name tag for a bag, shelf or drawer, with a QR code and a logo.</p>
+  <nav class="tabs"><a href="/">Badge or model logo</a><a href="/tag" class="on">Name tag</a></nav>
+</header>
+<main>
+  <section class="card" id="show">
+    <div id="svg"></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="make" disabled>Download 3MF</button><span class="mute" id="size"></span></div>
+    <div id="msgs" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <h2>Name and code</h2>
+    <label class="f"><span>Name</span><input type="text" id="name" maxlength="80" autocomplete="off" placeholder="Camera bag"></label>
+    <label class="f"><span>Second line (optional)</span><input type="text" id="name2" maxlength="80" autocomplete="off"></label>
+    <label class="f"><span>QR code opens (leave empty for no code)</span><input type="text" id="qr" maxlength="300" autocomplete="off" autocapitalize="off" placeholder="HTTP://EXAMPLE.COM/1"></label>
+    <div class="two">
+      <label class="f"><span>Font</span><select id="font"></select></label>
+      <label class="f"><span>Letter height (mm)</span><input type="number" id="lsize" min="8" max="40" step="1" value="16"></label>
+    </div>
+    <label class="row"><input type="checkbox" id="hole" checked> 6 mm hole for a strap or hook</label>
+  </section>
+
+  <section class="card">
+    <h2>Logo</h2>
+    <div class="row"><button id="up">Choose a picture</button><button id="nologo" hidden>Remove logo</button><span class="mute" id="lname"></span>
+      <input type="file" id="file" accept=".png,.jpg,.jpeg,.webp,.svg" hidden></div>
+    <label class="f" id="iconf" style="margin-top:12px"><span>Or an icon by name</span><input type="text" id="icon" list="icons" autocomplete="off" autocapitalize="off" placeholder="photo_camera"><datalist id="icons"></datalist></label>
+    <label class="f" id="lsf" style="margin-top:12px"><span>Logo size (mm, longest side)</span><input type="number" id="logosize" min="8" max="80" step="1" value="24"></label>
+    <div id="lcols"></div>
+  </section>
+
+  <section class="card">
+    <h2>Colours</h2>
+    <div id="roles"></div>
+    <p class="mute" id="note"></p>
+    <details><summary>Change what's in each slot</summary><div id="slots"></div></details>
+  </section>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const ROLES = [["base", "Plate"], ["letters", "Letters"], ["outline_slot", "Outline"], ["qr_light", "QR square"], ["qr_dark", "QR dots"]];
+const pick = {base: 3, letters: 4, outline_slot: 2, qr_light: 4, qr_dark: 2};
+let slots = [], job = new URLSearchParams(location.search).get("job") || "", ref = "", hasLogo = false, logoMap = [], palette = [], asked = 0, timer, sizeTouched = false;
+
+async function api(path, opt) {
+  let r;
+  try { r = await fetch(path, opt); } catch (_) { throw new Error("The server didn't answer. Check the connection and try again."); }
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof b.detail === "string" ? b.detail : "That didn't work: check the numbers and try again.");
+  return b;
+}
+const ink = h => { const n = parseInt(h.slice(1), 16); return (n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11 > 140 ? "#111" : "#fff"; };
+function picker(now, set, label, none) {
+  const box = document.createElement("div"); box.className = "pick"; box.setAttribute("role", "group"); box.setAttribute("aria-label", label);
+  const all = slots.map((s, i) => [i + 1, i + 1, s.colour, `Slot ${i + 1}: ${s.name || s.material || "empty"}`]);
+  if (none) all.push(["none", "off", "", "Leave this colour out"]);
+  for (const [v, t, c, title] of all) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.title = title; b.setAttribute("aria-label", title);
+    if (c) { b.style.background = c; b.style.color = ink(c); }
+    if (String(v) === String(now)) b.className = "on";
+    b.setAttribute("aria-pressed", String(v) === String(now));
+    b.onclick = () => { set(v); draw(); soon(0); };
+    box.append(b);
+  }
+  return box;
+}
+function role(html, p) { const d = document.createElement("div"); d.className = "role"; d.innerHTML = `<span>${html}</span>`; d.append(p); return d; }
+function draw() {
+  $("roles").replaceChildren(...ROLES.map(([k, t]) => role(t, picker(pick[k], v => pick[k] = v, t))));
+  drawLogo();
+  $("slots").replaceChildren(...slots.map((s, i) => {
+    const d = document.createElement("label"); d.className = "slot";
+    d.innerHTML = `<input type="color" value="${esc(s.colour)}" aria-label="Slot ${i + 1} colour"><span>Slot ${i + 1}: ${esc(s.name || s.material || "empty")}${s.grams != null ? `, ${esc(s.grams)} g left` : ""}</span>`;
+    d.firstChild.onchange = e => { s.colour = e.target.value; s.preset ||= ""; draw(); soon(0); };
+    return d;
+  }));
+}
+function drawLogo() {
+  $("nologo").hidden = !hasLogo; $("iconf").hidden = hasLogo; $("lsf").hidden = !hasLogo && !$("icon").value.trim();
+  $("up").textContent = hasLogo ? "Choose another picture" : "Choose a picture";
+  $("lcols").replaceChildren(...(hasLogo ? palette : []).map((h, i) => role(`<i class="dot" style="background:${esc(h)}"></i>Logo colour ${i + 1}`,
+    picker(logoMap[i], v => { logoMap = logoMap.slice(); logoMap[i] = v; custom = true; }, `Logo colour ${i + 1}`, true))));
+}
+let custom = false;      /* logo colours picked by hand: until then the server chooses them */
+const body = make => JSON.stringify({job, ref, make, logo: hasLogo, name: $("name").value, name2: $("name2").value, qr: $("qr").value, icon: $("icon").value.trim(),
+  font: $("font").value, size: +$("lsize").value, logo_size: +$("logosize").value, hole: $("hole").checked, ...pick, logo_map: custom ? logoMap : [], slots});
+const post = make => api("/api/tag", {method: "POST", headers: {"Content-Type": "application/json"}, body: body(make)});
+function say(list, err) {
+  $("msgs").replaceChildren(...list.map(t => { const d = document.createElement("div"); d.className = err ? "err" : "warn"; d.textContent = t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : "."); return d; }));
+}
+async function preview() {
+  const n = ++asked;
+  if (!$("name").value.trim()) { $("svg").innerHTML = '<span class="mute">Type a name to see the tag.</span>'; $("size").textContent = ""; $("make").disabled = true; say([]); return; }
+  try {
+    const r = await post(false);
+    if (n !== asked) return;
+    $("svg").innerHTML = r.svg; $("size").textContent = `${r.size[0]} × ${r.size[1]} × ${r.size[2]} mm`;
+    palette = r.palette; logoMap = r.logo_map; drawLogo(); say(r.warnings); $("make").disabled = false;
+  } catch (e) { if (n === asked) { say([e.message], true); $("make").disabled = true; } }
+}
+const soon = (ms = 350) => { clearTimeout(timer); timer = setTimeout(preview, ms); };
+/* logo size follows one or two lines until it's typed */
+const autoSize = () => { if (!sizeTouched) $("logosize").value = $("name2").value.trim() ? 32 : 24; };
+for (const id of ["name", "name2", "qr", "font", "lsize", "hole", "icon", "logosize"]) $(id).addEventListener("input", () => {
+  if (id === "logosize") sizeTouched = true;
+  if (id === "name2") autoSize();
+  if (id === "icon") { drawLogo(); if ($("icon").value.trim() && ![...$("icons").options].some(o => o.value === $("icon").value.trim())) return; }
+  soon();
+});
+$("up").onclick = () => $("file").click();
+$("nologo").onclick = () => { hasLogo = false; $("lname").textContent = ""; drawLogo(); soon(0); };
+$("file").onchange = async () => {
+  const f = $("file").files[0]; if (!f) return;
+  const d = new FormData(); d.append("file", f); d.append("fill_holes", "false");
+  $("lname").textContent = "Reading…";
+  try { job = (await api("/api/analyze", {method: "POST", body: d})).job; hasLogo = true; custom = false; $("lname").textContent = f.name; drawLogo(); await preview(); }
+  catch (e) { $("lname").textContent = ""; say([e.message], true); }
+  $("file").value = "";
+};
+$("make").onclick = async () => {
+  $("make").disabled = true; $("make").textContent = "Making it…";
+  try {
+    const r = await post(true);
+    const a = document.createElement("a"); a.href = `/api/jobs/${r.job}/files/${encodeURIComponent(r.file)}`; a.download = r.file; document.body.append(a); a.click(); a.remove();
+    say(r.warnings); $("size").textContent = `Downloaded ${r.file}. Open it in OrcaSlicer to slice.`;
+  } catch (e) { say([e.message], true); }
+  $("make").disabled = false; $("make").textContent = "Download 3MF";
+};
+/* a long name goes on two lines, split where both halves are closest in length */
+function split(name) {
+  const w = name.trim().split(/\s+/);
+  if (name.length <= 11 || w.length < 2) return [name.trim(), ""];
+  const cuts = w.slice(1).map((_, i) => [w.slice(0, i + 1).join(" "), w.slice(i + 1).join(" ")]);
+  return cuts.sort((a, b) => Math.max(...a.map(x => x.length)) - Math.max(...b.map(x => x.length)))[0];
+}
+try {
+  const o = await api("/api/tag/options");
+  slots = o.slots;
+  $("font").innerHTML = o.fonts.map(f => `<option>${esc(f)}</option>`).join("");
+  $("icons").innerHTML = o.icons.map(i => `<option value="${esc(i)}">`).join("");
+  $("note").textContent = o.source === "spoolman" ? "Numbers are the printer's filament slots, as loaded now. The 3MF uses each slot's own settings." : o.note;
+  if (job) {
+    const f = await api("/api/tag/fill/" + encodeURIComponent(job)).catch(() => (job = "", {}));
+    [$("name").value, $("name2").value] = split(f.name || "");
+    $("qr").value = f.qr || ""; $("icon").value = f.icon || ""; ref = f.ref || ""; hasLogo = !!f.logo; autoSize();
+  }
+  draw(); preview();
+} catch (e) { say([e.message], true); }
+</script>
+</body>
+</html>

@@ -28,3 +28,11 @@ All parts watertight, no warnings, model reported 5.08 mm thick. The model-with-
 for the plain holder, so the negative part is applied). The page was checked in a browser on the local server (placement
 drag view, all three modes, both warnings). Not printed yet, and not opened in the OrcaSlicer GUI: whether "Add negative
 part > Load" keeps the STL's position is untested, the model-with-pocket 3MF is the sure way.
+
+## Name tags (`app/tag.py`, `/tag`)
+- `SPOOLMAN_URL=http://host:7912` (environment) makes the slots follow Spoolman: spools whose location is `Slot 1`..`Slot 4`.
+  Preset per slot: spool extra field `tuned_preset`, else `<vendor> <material> @ECC`, else `Elegoo <material> @ECC`, from
+  `templates/filaments.json` (resolved OrcaSlicer filament presets). Without it the page starts with four default colours.
+- Another web page opens it filled in with a normal multipart form: `POST /tag` with `name`, `qr`, `icon` (Material icon name)
+  or `logo` (picture file), and `ref` (goes in the file name).
+- Upper-case links (`HTTP://HOST/1`) give a smaller QR code. Dots are 1.2 mm; codes were read back with zbarimg.
