@@ -21,6 +21,8 @@ A small self-hosted web app (FastAPI, potrace, manifold3d, three.js).
   plate. Every part can have its own filament slot. Or the same as a **wire-shelf clip**: a 6 in clip with the QR, name
   and logo flush in its front and pinch jaws on the back that push onto the shelf's front wire (wire size is a setting);
   it prints face down with no supports.
+
+  ![Example wire-shelf clip: front, back with the pinch hooks, one hook from the end](app/static/examples/wire-clip.png)
 - SVGs with flat colours keep their exact shapes (pixel art stays square). Any colour can be left out: the background
   colour drops away, and an inner colour becomes a hole.
 - It warns about thin walls, logos too close to an edge, or parts bigger than the bed.

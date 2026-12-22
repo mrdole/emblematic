@@ -17,6 +17,14 @@
       "problemMatcher": []
     },
     {
+      "label": "render: wire-shelf clip example",
+      "type": "shell",
+      "group": "build",
+      "detail": "tools/clip_example.py: picture of a clip made by the app's own code (OpenSCAD render) -> app/static/examples/wire-clip.png, shown on the tag page",
+      "command": "cd app && uv run --with-requirements requirements.txt python ../tools/clip_example.py",
+      "problemMatcher": []
+    },
+    {
       "label": "check: model mode",
       "type": "shell",
       "command": "./check-model-mode ${input:checkUrl}",
@@ -36,14 +44,20 @@
       "id": "checkUrl",
       "type": "pickString",
       "description": "Which server to check",
-      "options": ["http://emblematic.apps.lan", "http://localhost:8099"],
+      "options": [
+        "http://emblematic.apps.lan",
+        "http://localhost:8099"
+      ],
       "default": "http://emblematic.apps.lan"
     },
     {
       "id": "confirmDeploy",
       "type": "pickString",
       "description": "Deploy Emblematic to the apps host?",
-      "options": ["cancel", "deploy"],
+      "options": [
+        "cancel",
+        "deploy"
+      ],
       "default": "cancel"
     }
   ]

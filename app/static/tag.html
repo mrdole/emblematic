@@ -60,6 +60,8 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
     <h2>Name and code</h2>
     <label class="f"><span>Shape</span><select id="shape"><option value="plate">Flat tag (strap hole, prints flat)</option>
       <option value="clip">Wire-shelf clip (6 in, pushes onto the front wire, prints face down)</option></select></label>
+    <figure id="clipex" hidden style="margin:0 0 12px"><img src="/static/examples/wire-clip.png" alt="Example wire-shelf clip: the front with QR code, name and icon; the back with three pinch hooks on the front wire; one hook seen from the end" style="width:100%;border-radius:8px;border:1px solid var(--line)">
+      <figcaption class="mute">Example: 152 × 32 mm, about 38 min and 14 g. Push it onto the front wire from the front.</figcaption></figure>
     <label class="f"><span>Name</span><input type="text" id="name" maxlength="80" autocomplete="off" placeholder="Camera bag"></label>
     <label class="f"><span>Second line (optional)</span><input type="text" id="name2" maxlength="80" autocomplete="off"></label>
     <label class="f"><span>QR code opens (leave empty for no code)</span><input type="text" id="qr" maxlength="300" autocomplete="off" autocapitalize="off" placeholder="HTTP://EXAMPLE.COM/1"></label>
@@ -166,7 +168,7 @@ const autoSize = () => {
 };
 function setShape(v) {
   $("shape").value = v === "clip" ? "clip" : "plate";
-  $("holef").hidden = clip(); $("wiref").hidden = !clip();
+  $("holef").hidden = clip(); $("wiref").hidden = $("clipex").hidden = !clip();
   Object.assign(pick, clip() ? {base: 2, letters: 4, qr_light: 4} : {base: 3, letters: 4, qr_light: 4});
   autoSize(); draw();
 }
