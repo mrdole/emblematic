@@ -12,6 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
@@ -510,7 +511,7 @@ def _save_logo(d: Path, filename: str, data: bytes):
 
 @app.get("/api/tag/options")
 def tag_options():
-    return {**tag.slots(), "fonts": list(tag.FONTS), "icons": sorted(tag.icons())}
+    return {**tag.slots(), "fonts": list(tag.FONTS), "sizes": {k: asdict(v) for k, v in tag.SIZES.items()}, "icons": sorted(tag.icons())}
 
 
 @app.get("/api/tag/fill/{job}")
@@ -566,6 +567,7 @@ class TagReq(BaseModel):
     logo_map: list[int | str] = []
     shape: str = "plate"              # plate | clip (wire-shelf clip, tag.clip_plan)
     wire: float = 4.7
+    tag_size: str = "L"               # plate: S | M | L (tag.SIZES)
     slots: list[Slot]
     make: bool = False                # also write the 3MF
 
@@ -578,7 +580,9 @@ def make_tag(r: TagReq):
         raise HTTPException(400, "unknown font")
     if r.shape not in ("plate", "clip"):
         raise HTTPException(400, "the shape is plate or clip")
-    for v, lo, hi, what in ((r.size, 8, 40, "letter height"), (r.logo_size, 8, 80, "logo size")):
+    if r.tag_size not in tag.SIZES:
+        raise HTTPException(400, "the size is S, M or L")
+    for v, lo, hi, what in ((r.size, 6, 40, "letter height"), (r.logo_size, 8, 80, "logo size")):
         if not lo <= v <= hi:
             raise HTTPException(400, f"{what} must be between {lo} and {hi} mm")
     if not all(n in (1, 2, 3, 4) for n in (r.base, r.letters, r.outline_slot, r.qr_light, r.qr_dark)) or \
@@ -596,7 +600,7 @@ def make_tag(r: TagReq):
     slots = [s.model_dump() for s in r.slots]
     opt = tag.TagOptions(r.name, r.name2, r.qr.strip(), r.icon.strip(), r.font, r.size, r.logo_size, hole=r.hole, base=r.base,
                          letters=r.letters, outline_slot=r.outline_slot, qr_light=r.qr_light, qr_dark=r.qr_dark, logo=r.logo_map,
-                         shape=r.shape, wire=r.wire)
+                         shape=r.shape, wire=r.wire, tag_size=r.tag_size, outline=tag.SIZES[r.tag_size].outline)
     try:
         p = tag.clip_plan(opt, slots, an) if r.shape == "clip" else tag.plan(opt, slots, an)
         res = {"svg": tag.preview_svg(p, slots), "size": [round(p["w"]), round(p["h"]), p.get("depth", tag.Z_TOP)], "warnings": p["warnings"],
@@ -611,7 +615,7 @@ def make_tag(r: TagReq):
             out.mkdir()
             title = " ".join(f"{r.name} {r.name2}".split())
             ref = re.sub(r"[^A-Za-z0-9]+", "", r.ref)
-            kind = "clip" if r.shape == "clip" else "tag"
+            kind = "clip" if r.shape == "clip" else "tag" if r.tag_size == "L" else f"tag-{r.tag_size}"
             f = f"{ref + '-' if ref else ''}{re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:40] or 'tag'}-{kind}.3mf"
             tag.build(p, slots, f"{title} {kind}", out / f)
             res.update(job=d.name, file=f)

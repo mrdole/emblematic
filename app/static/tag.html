@@ -62,14 +62,16 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
       <option value="clip">Wire-shelf clip (6 in, pushes onto the front wire, prints face down)</option></select></label>
     <figure id="clipex" hidden style="margin:0 0 12px"><img src="/static/examples/wire-clip.png" alt="Example wire-shelf clip: the front with QR code, name and icon; the back with three pinch hooks on the front wire; one hook seen from the end" style="width:100%;border-radius:8px;border:1px solid var(--line)">
       <figcaption class="mute">Example: 152 × 32 mm, about 38 min and 14 g. Push it onto the front wire from the front.</figcaption></figure>
+    <label class="f" id="tsizef"><span>Size</span><select id="tsize"><option value="S">Small (22 mm high)</option>
+      <option value="M">Medium (27 mm high)</option><option value="L" selected>Large (32 mm high)</option></select></label>
     <label class="f"><span>Name</span><input type="text" id="name" maxlength="80" autocomplete="off" placeholder="Camera bag"></label>
     <label class="f"><span>Second line (optional)</span><input type="text" id="name2" maxlength="80" autocomplete="off"></label>
     <label class="f"><span>QR code opens (leave empty for no code)</span><input type="text" id="qr" maxlength="300" autocomplete="off" autocapitalize="off" placeholder="HTTP://EXAMPLE.COM/1"></label>
     <div class="two">
       <label class="f"><span>Font</span><select id="font"></select></label>
-      <label class="f"><span>Letter height (mm)</span><input type="number" id="lsize" min="8" max="40" step="1" value="16"></label>
+      <label class="f"><span>Letter height (mm)</span><input type="number" id="lsize" min="6" max="40" step="0.5" value="16"></label>
     </div>
-    <label class="row" id="holef"><input type="checkbox" id="hole" checked> 6 mm hole for a strap or hook</label>
+    <label class="row" id="holef"><input type="checkbox" id="hole" checked> <span><b id="holemm" style="font-weight:inherit">6</b> mm hole for a strap or hook</span></label>
     <label class="f" id="wiref" hidden><span>Front wire thickness (mm, caliper)</span><input type="number" id="wire" min="3" max="8" step="0.05" value="4.7"></label>
   </section>
 
@@ -99,7 +101,7 @@ const ROLES = [["base", "Plate"], ["letters", "Letters"], ["outline_slot", "Outl
 const CLIP_ROLES = [["base", "Clip"], ["letters", "Letters"], ["qr_light", "QR square"]];
 const pick = {base: 3, letters: 4, outline_slot: 2, qr_light: 4, qr_dark: 2};
 const clip = () => $("shape").value === "clip";
-let slots = [], sizeTyped = false, job = new URLSearchParams(location.search).get("job") || "", ref = "", hasLogo = false, logoMap = [], palette = [], asked = 0, timer, sizeTouched = false;
+let slots = [], sizes = {}, sizeTyped = false, job = new URLSearchParams(location.search).get("job") || "", ref = "", hasLogo = false, logoMap = [], palette = [], asked = 0, timer, sizeTouched = false;
 
 async function api(path, opt) {
   let r;
@@ -144,7 +146,7 @@ function drawLogo() {
 let custom = false;      /* logo colours picked by hand: until then the server chooses them */
 const body = make => JSON.stringify({job, ref, make, logo: hasLogo, name: $("name").value, name2: $("name2").value, qr: $("qr").value, icon: $("icon").value.trim(),
   font: $("font").value, size: +$("lsize").value, logo_size: +$("logosize").value, hole: $("hole").checked, ...pick,
-  shape: $("shape").value, wire: +$("wire").value, logo_map: custom ? logoMap : [], slots});
+  shape: $("shape").value, tag_size: $("tsize").value, wire: +$("wire").value, logo_map: custom ? logoMap : [], slots});
 const post = make => api("/api/tag", {method: "POST", headers: {"Content-Type": "application/json"}, body: body(make)});
 function say(list, err) {
   $("msgs").replaceChildren(...list.map(t => { const d = document.createElement("div"); d.className = err ? "err" : "warn"; d.textContent = t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : "."); return d; }));
@@ -160,23 +162,25 @@ async function preview() {
   } catch (e) { if (n === asked) { say([e.message], true); $("make").disabled = true; } }
 }
 const soon = (ms = 350) => { clearTimeout(timer); timer = setTimeout(preview, ms); };
-/* logo size and (on a clip) letter height follow one or two lines until they're typed */
+/* logo size and letter height follow the tag's size and one or two lines until they're typed */
 const autoSize = () => {
-  const two = !!$("name2").value.trim();
-  if (!sizeTouched) $("logosize").value = clip() ? 24 : two ? 32 : 24;
-  if (!sizeTyped) $("lsize").value = clip() && two ? 11 : 16;
+  const two = !!$("name2").value.trim(), z = sizes[$("tsize").value];
+  $("holemm").textContent = z.hole;
+  if (!sizeTouched) $("logosize").value = clip() ? 24 : two ? z.logo2 : z.logo;
+  if (!sizeTyped) $("lsize").value = clip() ? (two ? 11 : 16) : two && $("qr").value.trim() ? z.letters2 : z.letters;
 };
 function setShape(v) {
   $("shape").value = v === "clip" ? "clip" : "plate";
-  $("holef").hidden = clip(); $("wiref").hidden = $("clipex").hidden = !clip();
+  $("holef").hidden = $("tsizef").hidden = clip(); $("wiref").hidden = $("clipex").hidden = !clip();
   Object.assign(pick, clip() ? {base: 2, letters: 4, qr_light: 4} : {base: 3, letters: 4, qr_light: 4});
   autoSize(); draw();
 }
 $("shape").addEventListener("input", () => { setShape($("shape").value); soon(0); });
+$("tsize").addEventListener("input", () => { sizeTouched = sizeTyped = false; autoSize(); soon(0); });
 for (const id of ["name", "name2", "qr", "font", "lsize", "hole", "icon", "logosize", "wire"]) $(id).addEventListener("input", () => {
   if (id === "logosize") sizeTouched = true;
   if (id === "lsize") sizeTyped = true;
-  if (id === "name2") autoSize();
+  if (id === "name2" || id === "qr") autoSize();
   if (id === "icon") { drawLogo(); if ($("icon").value.trim() && ![...$("icons").options].some(o => o.value === $("icon").value.trim())) return; }
   soon();
 });
@@ -209,7 +213,7 @@ function split(name) {
 }
 try {
   const o = await api("/api/tag/options");
-  slots = o.slots;
+  slots = o.slots; sizes = o.sizes;
   $("font").innerHTML = o.fonts.map(f => `<option>${esc(f)}</option>`).join("");
   $("icons").innerHTML = o.icons.map(i => `<option value="${esc(i)}">`).join("");
   $("note").textContent = o.source === "spoolman" ? "Numbers are the printer's filament slots, as loaded now. The 3MF uses each slot's own settings." : o.note;

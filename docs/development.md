@@ -38,4 +38,5 @@ part > Load" keeps the STL's position is untested, the model-with-pocket 3MF is 
   `/library/thumb?id=<id>&px=<size>` (PNG). Without it: uploads, plus the bundled Material icons on the tag page.
 - Another web page opens it filled in with a normal multipart form: `POST /tag` with `name`, `qr`, `icon` (Material icon name)
   or `logo` (picture file), and `ref` (goes in the file name).
-- Upper-case links (`HTTP://HOST/1`) give a smaller QR code. Dots are 1.2 mm; codes were read back with zbarimg.
+- Upper-case links (`HTTP://HOST/1`) give a smaller QR code. Dots are 1.2 mm (large), 1.0 (medium) or 0.8
+  (small; 0.7 was the smallest a phone read on a 0.4 mm nozzle test print): `SIZES` in `tag.py`. Codes were read back with zbarimg.

@@ -38,8 +38,30 @@ FONT_DIR = HERE / "fonts"
 FONTS = {"Titan One": "TitanOne-Regular.ttf", "Squada One": "SquadaOne-Regular.ttf", "Bebas Neue": "BebasNeue-Regular.ttf",
          "Black Ops One": "BlackOpsOne-Regular.ttf", "Russo One": "RussoOne-Regular.ttf", "Pacifico": "Pacifico.ttf"}
 BED = 240                                  # longest tag (256 mm bed less a margin)
-GROW, CORNER, HOLE, WALL = 3, 6, 6, 5      # plate past the letters, plate corners, strap hole, plastic round it
 QM, QUIET = 1.2, 2                         # QR dot size (3 nozzle widths), light border in dots
+
+
+@dataclass(frozen=True)
+class Size:
+    """A flat tag's size. letters, logo (one line), and logo2 (two lines) are what the page fills in.
+    With a QR code the code sets the height: its square + EDGE above and below; name and logo shrink to fit."""
+    qm: float         # QR dot
+    grow: float       # plate past the letters
+    corner: float     # plate corners
+    hole: float       # strap hole
+    wall: float       # plastic round the hole
+    letters: float
+    letters2: float   # two lines
+    logo: float
+    logo2: float
+    outline: float
+
+
+# S has 0.8 mm dots: on a 0.4 mm nozzle test print 0.7 was the smallest a phone read (2026-12-22)
+SIZES = {"S": Size(0.8, 2, 4, 5, 4, 10, 7, 15, 18, 0.8),
+         "M": Size(1.0, 2.5, 5, 6, 4.5, 13, 8.5, 20, 23, 1.0),
+         "L": Size(QM, 3, 6, 6, 5, 16, 10, 24, 27, 1.2)}
+EDGE = 1                                   # plate above and below the QR square
 Z_BASE, Z_FLAT, Z_TOP = 3, 4, 5
 EMPTY = shapely.GeometryCollection()
 FALLBACK = [{"colour": c, "material": "PLA", "name": "", "grams": None, "preset": ""} for c in ("#1b1b1b", "#0000ff", "#ff0000", "#ffffff")]
@@ -230,6 +252,7 @@ class TagOptions:
     logo: list = field(default_factory=list)      # a slot per logo colour, "none" = leave out; [] = choose for me
     shape: str = "plate"            # plate | clip (wire-shelf clip)
     wire: float = 4.7               # clip: front wire diameter, mm
+    tag_size: str = "L"             # plate: S | M | L (SIZES)
 
 
 def _rgb(h):
@@ -256,7 +279,7 @@ def _round_rect(x0, y0, x1, y1, r):
 
 def plan(opt: TagOptions, slot_list, an: badge.Analysis | None = None) -> dict:
     """-> {parts: [(name, shape, z0, z1, slot)], w, h, warnings, logo}"""
-    warnings = []
+    warnings, z = [], SIZES[opt.tag_size]
     lines = [t for t in (" ".join(opt.name.split()), " ".join(opt.name2.split())) if t]
     if not lines:
         raise ValueError("give the tag a name")
@@ -270,8 +293,20 @@ def plan(opt: TagOptions, slot_list, an: badge.Analysis | None = None) -> dict:
     ys = [opt.size * 0.65, -opt.size * 0.65] if len(lines) == 2 else [0]
     text = shapely.unary_union([affinity.translate(g, -adv / 2, y - (g.bounds[1] + g.bounds[3]) / 2)
                                 for (g, adv, _), y in zip(shaped, ys)])
+    code, qhalf, room = None, 0, 1e9
+    if opt.qr:
+        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, border=0)
+        q.add_data(opt.qr)
+        q.make(fit=True)
+        code = q.get_matrix()
+        qhalf = (len(code) + 2 * QUIET) * z.qm / 2 + EDGE
+        room = qhalf - opt.outline - 0.8            # letters and logo stay inside this (half height)
+        k = room / max(-text.bounds[1], text.bounds[3])
+        if k < 1:
+            text = affinity.scale(text, k, k, origin=(0, 0))
+            warnings.append(f"letters made {opt.size * k:.1f} mm to fit the QR code's height")
     tx0, ty0, tx1, ty1 = text.bounds
-    g = GROW + opt.outline
+    g = z.grow + opt.outline
     half = max(-ty0, ty1) + g
 
     # logo or icon, right of the name
@@ -299,6 +334,11 @@ def plan(opt: TagOptions, slot_list, an: badge.Analysis | None = None) -> dict:
     right = tx1
     if regions:
         x0, y0, x1, y1 = shapely.unary_union(list(regions.values())).bounds
+        k = 2 * room / (y1 - y0)
+        if k < 1:
+            regions = {s: affinity.scale(v, k, k, origin=(0, 0)) for s, v in regions.items()}
+            x0, y0, x1, y1 = (v * k for v in (x0, y0, x1, y1))
+            warnings.append(f"logo made {max(x1 - x0, y1 - y0):.0f} mm to fit the QR code's height")
         regions = {k: affinity.translate(v, tx1 + 5 - x0, -(y0 + y1) / 2) for k, v in regions.items()}
         right = tx1 + 5 + x1 - x0
         half = max(half, (y1 - y0) / 2 + g)
@@ -306,19 +346,15 @@ def plan(opt: TagOptions, slot_list, an: badge.Analysis | None = None) -> dict:
 
     # QR code and strap hole, left of the name
     left, pad, dots = tx0 - g, EMPTY, EMPTY
-    if opt.qr:
-        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, border=0)
-        q.add_data(opt.qr)
-        q.make(fit=True)
-        m = q.get_matrix()
+    if code:
+        m = code
         n = len(m)
-        side = (n + 2 * QUIET) * QM
+        side = (n + 2 * QUIET) * z.qm
         cx = left - 3.5 - side / 2
         pad = _round_rect(cx - side / 2, -side / 2, cx + side / 2, side / 2, 1)
-        x0, y0 = cx - n * QM / 2, n * QM / 2
-        dots = shapely.unary_union([box(x0 + c * QM, y0 - (r + 1) * QM, x0 + (c + 1) * QM, y0 - r * QM)
+        x0, y0 = cx - n * z.qm / 2, n * z.qm / 2
+        dots = shapely.unary_union([box(x0 + c * z.qm, y0 - (r + 1) * z.qm, x0 + (c + 1) * z.qm, y0 - r * z.qm)
                                     for r, row in enumerate(m) for c, on in enumerate(row) if on])
-        half = max(half, side / 2 + 2.5)
         left = cx - side / 2 - 3
         if n > 25:
             warnings.append("the QR text is long, so the code is big: a shorter link prints and scans better")
@@ -327,12 +363,14 @@ def plan(opt: TagOptions, slot_list, an: badge.Analysis | None = None) -> dict:
     elif opt.hole:
         left += 1
     if opt.hole:
-        hx = left - HOLE / 2
-        left = hx - HOLE / 2 - WALL
-        half = max(half, HOLE / 2 + WALL)
-    base = _round_rect(left, -half, right + g, half, CORNER)
+        hx = left - z.hole / 2
+        left = hx - z.hole / 2 - z.wall
+        half = max(half, z.hole / 2 + z.wall)
+    if code:
+        half = qhalf
+    base = _round_rect(left, -half, right + g, half, z.corner)
     if opt.hole:
-        base = base.difference(Point(hx, 0).buffer(HOLE / 2, quad_segs=16))
+        base = base.difference(Point(hx, 0).buffer(z.hole / 2, quad_segs=16))
     w, h = right + g - left, 2 * half
     if w > BED:
         raise ValueError(f"this tag would be {w:.0f} mm long and the limit is {BED}: use two lines or smaller letters")

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (0.1.0)
+- **Small, medium and large** flat tags (`tag_size` S/M/L), QR dots 0.8, 1.0 and 1.2 mm. The QR code sets the height
+  (22, 27, 32 mm); the name and logo shrink to fit.
 - **Wire-shelf clip** shape on the tag page (`shape=clip`, also from `POST /tag`): 152 x 32 mm, QR + name + logo inlaid
   0.8 mm flush, three pinch hooks for the front wire (default 4.7 mm), face down, no supports. ~38 min, 14 g.
 - Icon library picker (`ICON_LIBRARY_URL`): browse packs or search, in every mode; Material icons as pictures on the tag page.
