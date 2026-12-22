@@ -46,7 +46,7 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
 <body>
 <header>
   <h1>Emblematic</h1>
-  <p>A name tag for a bag, shelf or drawer, with a QR code and a logo.</p>
+  <p>A name tag for a bag, shelf or drawer, or a clip for a wire shelf, with a QR code and a logo.</p>
   <nav class="tabs"><a href="/">Badge or model logo</a><a href="/tag" class="on">Name tag</a></nav>
 </header>
 <main>
@@ -58,6 +58,8 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
 
   <section class="card">
     <h2>Name and code</h2>
+    <label class="f"><span>Shape</span><select id="shape"><option value="plate">Flat tag (strap hole, prints flat)</option>
+      <option value="clip">Wire-shelf clip (6 in, pushes onto the front wire, prints face down)</option></select></label>
     <label class="f"><span>Name</span><input type="text" id="name" maxlength="80" autocomplete="off" placeholder="Camera bag"></label>
     <label class="f"><span>Second line (optional)</span><input type="text" id="name2" maxlength="80" autocomplete="off"></label>
     <label class="f"><span>QR code opens (leave empty for no code)</span><input type="text" id="qr" maxlength="300" autocomplete="off" autocapitalize="off" placeholder="HTTP://EXAMPLE.COM/1"></label>
@@ -65,7 +67,8 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
       <label class="f"><span>Font</span><select id="font"></select></label>
       <label class="f"><span>Letter height (mm)</span><input type="number" id="lsize" min="8" max="40" step="1" value="16"></label>
     </div>
-    <label class="row"><input type="checkbox" id="hole" checked> 6 mm hole for a strap or hook</label>
+    <label class="row" id="holef"><input type="checkbox" id="hole" checked> 6 mm hole for a strap or hook</label>
+    <label class="f" id="wiref" hidden><span>Front wire thickness (mm, caliper)</span><input type="number" id="wire" min="3" max="8" step="0.05" value="4.7"></label>
   </section>
 
   <section class="card">
@@ -90,8 +93,11 @@ summary{cursor:pointer;color:var(--mute)} details{margin-top:6px} details>*:nth-
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const ROLES = [["base", "Plate"], ["letters", "Letters"], ["outline_slot", "Outline"], ["qr_light", "QR square"], ["qr_dark", "QR dots"]];
+/* the clip: the QR dots are the clip itself showing through the light square, and there is no outline */
+const CLIP_ROLES = [["base", "Clip"], ["letters", "Letters"], ["qr_light", "QR square"]];
 const pick = {base: 3, letters: 4, outline_slot: 2, qr_light: 4, qr_dark: 2};
-let slots = [], job = new URLSearchParams(location.search).get("job") || "", ref = "", hasLogo = false, logoMap = [], palette = [], asked = 0, timer, sizeTouched = false;
+const clip = () => $("shape").value === "clip";
+let slots = [], sizeTyped = false, job = new URLSearchParams(location.search).get("job") || "", ref = "", hasLogo = false, logoMap = [], palette = [], asked = 0, timer, sizeTouched = false;
 
 async function api(path, opt) {
   let r;
@@ -117,7 +123,7 @@ function picker(now, set, label, none) {
 }
 function role(html, p) { const d = document.createElement("div"); d.className = "role"; d.innerHTML = `<span>${html}</span>`; d.append(p); return d; }
 function draw() {
-  $("roles").replaceChildren(...ROLES.map(([k, t]) => role(t, picker(pick[k], v => pick[k] = v, t))));
+  $("roles").replaceChildren(...(clip() ? CLIP_ROLES : ROLES).map(([k, t]) => role(t, picker(pick[k], v => pick[k] = v, t))));
   drawLogo();
   $("slots").replaceChildren(...slots.map((s, i) => {
     const d = document.createElement("label"); d.className = "slot";
@@ -135,7 +141,8 @@ function drawLogo() {
 }
 let custom = false;      /* logo colours picked by hand: until then the server chooses them */
 const body = make => JSON.stringify({job, ref, make, logo: hasLogo, name: $("name").value, name2: $("name2").value, qr: $("qr").value, icon: $("icon").value.trim(),
-  font: $("font").value, size: +$("lsize").value, logo_size: +$("logosize").value, hole: $("hole").checked, ...pick, logo_map: custom ? logoMap : [], slots});
+  font: $("font").value, size: +$("lsize").value, logo_size: +$("logosize").value, hole: $("hole").checked, ...pick,
+  shape: $("shape").value, wire: +$("wire").value, logo_map: custom ? logoMap : [], slots});
 const post = make => api("/api/tag", {method: "POST", headers: {"Content-Type": "application/json"}, body: body(make)});
 function say(list, err) {
   $("msgs").replaceChildren(...list.map(t => { const d = document.createElement("div"); d.className = err ? "err" : "warn"; d.textContent = t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : "."); return d; }));
@@ -151,10 +158,22 @@ async function preview() {
   } catch (e) { if (n === asked) { say([e.message], true); $("make").disabled = true; } }
 }
 const soon = (ms = 350) => { clearTimeout(timer); timer = setTimeout(preview, ms); };
-/* logo size follows one or two lines until it's typed */
-const autoSize = () => { if (!sizeTouched) $("logosize").value = $("name2").value.trim() ? 32 : 24; };
-for (const id of ["name", "name2", "qr", "font", "lsize", "hole", "icon", "logosize"]) $(id).addEventListener("input", () => {
+/* logo size and (on a clip) letter height follow one or two lines until they're typed */
+const autoSize = () => {
+  const two = !!$("name2").value.trim();
+  if (!sizeTouched) $("logosize").value = clip() ? 24 : two ? 32 : 24;
+  if (!sizeTyped) $("lsize").value = clip() && two ? 11 : 16;
+};
+function setShape(v) {
+  $("shape").value = v === "clip" ? "clip" : "plate";
+  $("holef").hidden = clip(); $("wiref").hidden = !clip();
+  Object.assign(pick, clip() ? {base: 2, letters: 4, qr_light: 4} : {base: 3, letters: 4, qr_light: 4});
+  autoSize(); draw();
+}
+$("shape").addEventListener("input", () => { setShape($("shape").value); soon(0); });
+for (const id of ["name", "name2", "qr", "font", "lsize", "hole", "icon", "logosize", "wire"]) $(id).addEventListener("input", () => {
   if (id === "logosize") sizeTouched = true;
+  if (id === "lsize") sizeTyped = true;
   if (id === "name2") autoSize();
   if (id === "icon") { drawLogo(); if ($("icon").value.trim() && ![...$("icons").options].some(o => o.value === $("icon").value.trim())) return; }
   soon();
@@ -195,9 +214,10 @@ try {
   if (job) {
     const f = await api("/api/tag/fill/" + encodeURIComponent(job)).catch(() => (job = "", {}));
     [$("name").value, $("name2").value] = split(f.name || "");
-    $("qr").value = f.qr || ""; $("icon").value = f.icon || ""; ref = f.ref || ""; hasLogo = !!f.logo; autoSize();
+    $("qr").value = f.qr || ""; $("icon").value = f.icon || ""; ref = f.ref || ""; hasLogo = !!f.logo;
+    $("shape").value = f.shape || "plate";
   }
-  draw(); preview();
+  setShape($("shape").value); preview();
   iconPicker($("picker"), {file: useFile, names: () => o.icons, icon: n => { picked++; hasLogo = false; $("icon").value = n; drawLogo(); soon(0); }});
 } catch (e) { say([e.message], true); }
 </script>

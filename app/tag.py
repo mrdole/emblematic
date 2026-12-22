@@ -1,6 +1,10 @@
 """Name tags for bags, shelves and drawers: strap hole | printed QR code | name (1-2 lines) | logo or icon, on one
 rounded plate that prints flat with no supports.
 
+shape "clip" (clip_plan): the same QR | name | logo set flush into the front of a 6 in clip that pushes onto the front
+wire of a wire shelf, printed face down. Its pinch hooks are two jaws that stand straight up off the back (no supports);
+from 3d-printing projects/wire-shelf-label/text_clip.scad, fit-tested on a 4.7 mm wire 2026-12-21.
+
 Layers: plate 0-3 mm; QR square + dots inlaid flush 3-4; outline round letters and logo 3-4; letters + logo 3-5.
 Every part names its own filament slot (1-4). plan() makes the 2D regions (mm, y up), build() the 3MF.
 Slots can come from Spoolman (SPOOLMAN_URL): the spools whose location is "Slot 1".."Slot 4", with the OrcaSlicer
@@ -25,6 +29,7 @@ import uharfbuzz as hb
 from PIL import Image
 from shapely import affinity
 from shapely.geometry import Point, Polygon, box
+from shapely.geometry.polygon import orient
 
 import badge
 
@@ -223,6 +228,8 @@ class TagOptions:
     qr_light: int = 4
     qr_dark: int = 2
     logo: list = field(default_factory=list)      # a slot per logo colour, "none" = leave out; [] = choose for me
+    shape: str = "plate"            # plate | clip (wire-shelf clip)
+    wire: float = 4.7               # clip: front wire diameter, mm
 
 
 def _rgb(h):
@@ -367,6 +374,8 @@ def preview_svg(p: dict, slot_list) -> str:
 
 
 def build(p: dict, slot_list, title: str, path: Path):
+    if p.get("clip"):
+        return _build_clip(p, slot_list, title, path)
     parts = []
     for name, shape, z0, z1, slot in p["parts"]:
         m = badge._to_trimesh(badge._extrude(shape, z0, z1))
@@ -375,4 +384,154 @@ def build(p: dict, slot_list, title: str, path: Path):
         if not m.is_watertight:
             raise ValueError(f"the {name} didn't close as a solid; try another size or font")
         parts.append((name, m, slot))
+    badge.write_3mf(path, html.escape(title), parts, project_settings(slot_list))
+
+
+# ---------------------------------------------------------------- wire-shelf clip
+
+CLIP_L, CLIP_H, CLIP_T = 152.4, 32, 3.2     # 6 in front, plate thickness
+INLAY = 0.8                                 # flush letters: 4 layers, so the clip colour doesn't show through
+HOOK_N, HOOK_W, HOOK_IN = 3, 8, 22          # between the deck wires, like the first printed clips
+JAW_T, CHAM, GUSSET = 1.8, 1.2, 2.0
+
+
+def _pinch_profile(wire):
+    """Side view of one hook: x = depth back from the front face, y = height on the clip (0 = bottom).
+    Two jaws hug the wire, turn in at 45 deg past its middle and open again at the tips (the lead-in when pushed on).
+    Every face is 45 deg or steeper, so it prints with the face on the plate and no supports."""
+    R = wire / 2
+    a, opening = R + 0.15, wire * 0.85
+    zc = CLIP_H - JAW_T - a                              # wire centre
+    y0 = CLIP_T + R + R * 2 ** 0.5 - a + 0.1             # jaws turn in, clear of the seated wire
+    y1 = y0 + a - opening / 2                            # narrowest point
+    y2 = y1 + (a + JAW_T - opening / 2)                  # tip
+    T = CLIP_T
+    jaw = [(T - 0.5, a + JAW_T), (y2, a + JAW_T), (y1, opening / 2), (y0, a), (T + CHAM, a), (T - 0.5, a - CHAM - 0.5)]
+    shapes = [Polygon([(x, zc + s * z) for x, z in jaw]) for s in (1, -1)]
+    g0 = zc - a - JAW_T - GUSSET
+    shapes.append(Polygon([(T - 0.5, g0), (T + GUSSET, g0 + GUSSET), (T - 0.5, g0 + GUSSET)]))   # no corner on the plate's back face
+    return shapely.unary_union(shapes)
+
+
+def clip_plan(opt: TagOptions, slot_list, an: badge.Analysis | None = None) -> dict:
+    """Front view, x 0..CLIP_L, y 0..CLIP_H (y up), then centred. -> plan() dict with clip=True; the first part is
+    the clip's face, the rest are the inlays (slot != the clip's own)."""
+    warnings = []
+    if not 3 <= opt.wire <= 8:
+        raise ValueError("the wire must be 3 to 8 mm thick")
+    lines = [t for t in (" ".join(opt.name.split()), " ".join(opt.name2.split())) if t]
+    if not lines:
+        raise ValueError("give the clip a name")
+    file = FONTS[opt.font]
+    L, H = CLIP_L, CLIP_H
+
+    # QR code, left: light square in its own slot, the dots are the clip showing through
+    left, pad, dots = 3, EMPTY, EMPTY
+    if opt.qr:
+        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, border=0)
+        q.add_data(opt.qr)
+        q.make(fit=True)
+        m = q.get_matrix()
+        n = len(m)
+        side = (n + 2 * QUIET) * QM
+        if side > H - 2:
+            raise ValueError("that QR text is too long for the clip's 32 mm: use a short link in capitals (HTTP://BINS.LAN:8782/A3)")
+        pad = _round_rect(1, (H - side) / 2, 1 + side, (H + side) / 2, 1)
+        x0, y0 = 1 + side / 2 - n * QM / 2, H / 2 + n * QM / 2
+        dots = shapely.unary_union([box(x0 + c * QM - 0.01, y0 - (r + 1) * QM - 0.01, x0 + (c + 1) * QM + 0.01, y0 - r * QM + 0.01)
+                                    for r, row in enumerate(m) for c, on in enumerate(row) if on]).buffer(-0.04, **badge.J)
+        left = 1 + side + 2.5
+        if _lum(slot_list[opt.qr_light - 1]["colour"]) - _lum(slot_list[opt.base - 1]["colour"]) < 90:
+            warnings.append("the QR dots are the clip's colour: the QR square must be much lighter, or phones won't read the code")
+
+    # logo or icon, right
+    regions, logo_map, right = {}, [], L - 3
+    big = min(opt.logo_size, H - 4)
+    if an is not None:
+        logo_map = opt.logo if len(opt.logo) == len(an.palette) else logo_slots(an.palette, opt, slot_list)
+        an, fil = badge.drop_colours(an, [str(x) for x in logo_map])
+        fil = [str(x) for x in fil]
+        r, c = np.nonzero(an.sil)
+        w, h = np.ptp(c) + 1, np.ptp(r) + 1
+        order = list(dict.fromkeys(fil))
+        notes = []
+        _, _, regions, _, _ = badge.partition(an, fil, order, order[0], big * min(1, w / h), False, 0.4, warnings=notes)
+        if notes:
+            warnings.append("some logo details are too small to print at this size")
+        regions = {int(k): v for k, v in regions.items() if not v.is_empty}
+    elif opt.icon:
+        if opt.icon not in icons():
+            raise ValueError(f"there is no icon called {opt.icon}")
+        shape, _, _ = text_shape(chr(int(icons()[opt.icon], 16)), "MaterialIcons-Regular.ttf", 20)
+        a, b, c, d = shape.bounds
+        k = big / max(c - a, d - b)
+        regions = {opt.letters: affinity.scale(shape, k, k)}
+    if regions:
+        x0, y0, x1, y1 = shapely.unary_union(list(regions.values())).bounds
+        k = min(1, big / max(x1 - x0, y1 - y0))
+        regions = {s: affinity.translate(affinity.scale(v, k, k, origin=(x0, y0)), L - 4 - (x1 - x0) * k - x0, H / 2 - (y0 + (y1 - y0) * k / 2))
+                   for s, v in regions.items()}
+        right = shapely.unary_union(list(regions.values())).bounds[0] - 2.5
+
+    # name, centred between them: one or two lines, centred on the capitals' height
+    shaped = [text_shape(t, file, opt.size) for t in lines]
+    missing = sorted(set().union(*(m for _, _, m in shaped)))
+    if missing:
+        warnings.append(f"{opt.font} has no {' '.join(missing)}: it prints as a box, pick another font")
+    if any(g.is_empty for g, _, _ in shaped):
+        raise ValueError("nothing in that name can be printed")
+    cap = text_shape("S", file, opt.size)[0].bounds
+    capmid = (cap[1] + cap[3]) / 2
+    lead = opt.size * 1.42
+    ys = [H / 2 + lead / 2 + 0.5, H / 2 - lead / 2 + 0.5] if len(lines) == 2 else [H / 2]
+    tx = (left + right) / 2
+    text = shapely.unary_union([affinity.translate(g, tx - adv / 2, y - capmid) for (g, adv, _), y in zip(shaped, ys)])
+    a, b, c, d = text.bounds
+    if a < left or c > right:
+        raise ValueError(f"the name is {c - a:.0f} mm long and the clip has room for {right - left:.0f}: use smaller letters or two lines")
+    if b < 1 or d > H - 1:
+        raise ValueError("the name is too tall for the 32 mm clip: use smaller letters")
+
+    inlays = [("QR square", pad.difference(dots), opt.qr_light), ("letters", text, opt.letters)]
+    inlays += [(f"logo {i + 1}", v, k) for i, (k, v) in enumerate(regions.items())]
+    inlays = [x for x in inlays if not x[1].is_empty and x[2] != opt.base]
+    face = box(0, 0, L, H)
+    parts = [("clip", face, 0, CLIP_T, opt.base)] + [(nm, g, 0, INLAY, k) for nm, g, k in inlays]
+    used = sorted({p[4] for p in parts})
+    for n in used:
+        s = slot_list[n - 1]
+        if not s["material"]:
+            warnings.append(f"slot {n} is empty")
+        elif s.get("grams") is not None and s["grams"] < 60:
+            warnings.append(f"slot {n} has only {s['grams']} g left (a clip takes about 13 g)")
+    if len({slot_list[n - 1]["material"].upper().rstrip("+") for n in used if slot_list[n - 1]["material"]}) > 1:
+        warnings.append("this mixes materials that may not stick to each other: pick slots with the same kind of filament")
+    parts = [(nm, affinity.translate(g, -L / 2, -H / 2), z0, z1, k) for nm, g, z0, z1, k in parts]
+    return {"parts": parts, "w": L, "h": H, "depth": round(_pinch_profile(opt.wire).bounds[2], 1),
+            "warnings": warnings, "logo": logo_map, "clip": True, "wire": opt.wire}
+
+
+def _build_clip(p: dict, slot_list, title: str, path: Path):
+    """Face down on the plate: the front face at z 0, the hooks standing up. Bed y = -(front y), so it reads right
+    from the front."""
+    from manifold3d import CrossSection, Manifold
+    flip = lambda g: affinity.scale(g, 1, -1, origin=(0, 0))
+    (_, face, _, _, base), *inlays = p["parts"]
+    x0, y0, x1, y1 = face.bounds                 # exact, not _extrude's shrunk outline: the jaw tops sit flush with its edge
+    body = Manifold.cube((x1 - x0, y1 - y0, CLIP_T)).translate((x0, y0, 0))
+    # the two jaws and the gusset are separate outlines, joined by the plate
+    hook = CrossSection([np.asarray(orient(q, 1.0).exterior.coords)[:-1] for q in badge._polys(_pinch_profile(p["wire"]))]).extrude(HOOK_W)
+    for i in range(HOOK_N):
+        x = HOOK_IN + i * (CLIP_L - 2 * HOOK_IN) / (HOOK_N - 1) - CLIP_L / 2 - HOOK_W / 2
+        # (depth, height, along) -> (x along, y = H/2 - height, z = depth): a turn, no mirror
+        body += hook.transform(np.array([[0, 0, 1, x], [0, -1, 0, CLIP_H / 2], [1, 0, 0, 0]], float))
+    parts = []
+    for name, shape, _, _, slot in inlays:
+        g = flip(shape)
+        body -= badge._extrude(g.buffer(0.02, **badge.J), -1, INLAY)
+        parts.append((name, badge._to_trimesh(badge._extrude(g, 0, INLAY)), slot))
+    parts.insert(0, ("clip", badge._to_trimesh(body), base))
+    for name, m, _ in parts:
+        if not m.is_watertight:
+            raise ValueError(f"the {name} didn't close as a solid; try another size or font")
     badge.write_3mf(path, html.escape(title), parts, project_settings(slot_list))

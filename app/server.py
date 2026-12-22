@@ -482,14 +482,15 @@ def tag_page():
 
 @app.post("/tag")
 async def tag_from_elsewhere(name: str = Form(""), qr: str = Form(""), icon: str = Form(""), ref: str = Form(""),
-                             logo: UploadFile | None = File(None)):
+                             shape: str = Form(""), logo: UploadFile | None = File(None)):
     """Another web page's form can open the tag page filled in: name, qr (the link), icon (a Material icon name) or a
-    logo picture, and ref (its own id for the thing; it goes in the file name)."""
+    logo picture, ref (its own id for the thing; it goes in the file name) and shape (plate or clip)."""
     _cleanup()
     job = uuid.uuid4().hex[:12]
     d = JOBS / job
     d.mkdir()
-    fill = {"name": name[:80], "qr": qr[:300], "icon": icon[:60] if icon in tag.icons() else "", "ref": ref[:20], "logo": False}
+    fill = {"name": name[:80], "qr": qr[:300], "icon": icon[:60] if icon in tag.icons() else "", "ref": ref[:20], "logo": False,
+            "shape": shape if shape in ("plate", "clip") else "plate"}
     if logo is not None and logo.filename:
         data = await logo.read()
         if len(data) > MAX_UPLOAD:
@@ -563,6 +564,8 @@ class TagReq(BaseModel):
     qr_light: int = 4
     qr_dark: int = 2
     logo_map: list[int | str] = []
+    shape: str = "plate"              # plate | clip (wire-shelf clip, tag.clip_plan)
+    wire: float = 4.7
     slots: list[Slot]
     make: bool = False                # also write the 3MF
 
@@ -573,6 +576,8 @@ def make_tag(r: TagReq):
         raise HTTPException(400, "four filament colours (#rrggbb) are needed")
     if r.font not in tag.FONTS:
         raise HTTPException(400, "unknown font")
+    if r.shape not in ("plate", "clip"):
+        raise HTTPException(400, "the shape is plate or clip")
     for v, lo, hi, what in ((r.size, 8, 40, "letter height"), (r.logo_size, 8, 80, "logo size")):
         if not lo <= v <= hi:
             raise HTTPException(400, f"{what} must be between {lo} and {hi} mm")
@@ -590,10 +595,11 @@ def make_tag(r: TagReq):
             raise HTTPException(400, f"couldn't read that logo: {e}")
     slots = [s.model_dump() for s in r.slots]
     opt = tag.TagOptions(r.name, r.name2, r.qr.strip(), r.icon.strip(), r.font, r.size, r.logo_size, hole=r.hole, base=r.base,
-                         letters=r.letters, outline_slot=r.outline_slot, qr_light=r.qr_light, qr_dark=r.qr_dark, logo=r.logo_map)
+                         letters=r.letters, outline_slot=r.outline_slot, qr_light=r.qr_light, qr_dark=r.qr_dark, logo=r.logo_map,
+                         shape=r.shape, wire=r.wire)
     try:
-        p = tag.plan(opt, slots, an)
-        res = {"svg": tag.preview_svg(p, slots), "size": [round(p["w"]), round(p["h"]), tag.Z_TOP], "warnings": p["warnings"],
+        p = tag.clip_plan(opt, slots, an) if r.shape == "clip" else tag.plan(opt, slots, an)
+        res = {"svg": tag.preview_svg(p, slots), "size": [round(p["w"]), round(p["h"]), p.get("depth", tag.Z_TOP)], "warnings": p["warnings"],
                "palette": [h for h, _ in an.palette] if an else [], "logo_map": p["logo"]}
         if r.make:
             if d is None:
@@ -605,8 +611,9 @@ def make_tag(r: TagReq):
             out.mkdir()
             title = " ".join(f"{r.name} {r.name2}".split())
             ref = re.sub(r"[^A-Za-z0-9]+", "", r.ref)
-            f = f"{ref + '-' if ref else ''}{re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:40] or 'tag'}-tag.3mf"
-            tag.build(p, slots, f"{title} tag", out / f)
+            kind = "clip" if r.shape == "clip" else "tag"
+            f = f"{ref + '-' if ref else ''}{re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:40] or 'tag'}-{kind}.3mf"
+            tag.build(p, slots, f"{title} {kind}", out / f)
             res.update(job=d.name, file=f)
     except ValueError as e:
         raise HTTPException(400, str(e))

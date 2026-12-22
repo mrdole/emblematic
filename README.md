@@ -18,7 +18,9 @@ A small self-hosted web app (FastAPI, potrace, manifold3d, three.js).
   An optional negative-part 3MF cuts the matching pocket in OrcaSlicer.
 - **Inlay into the model:** the logo colours sunk 0.6 mm into the model's face, flush, as one multi-colour 3MF.
 - **Name tag** (`/tag`) for a bag, shelf or drawer: strap hole, a printed QR code, the name and a logo or icon on one flat
-  plate. Every part can have its own filament slot.
+  plate. Every part can have its own filament slot. Or the same as a **wire-shelf clip**: a 6 in clip with the QR, name
+  and logo flush in its front and pinch jaws on the back that push onto the shelf's front wire (wire size is a setting);
+  it prints face down with no supports.
 - SVGs with flat colours keep their exact shapes (pixel art stays square). Any colour can be left out: the background
   colour drops away, and an inner colour becomes a hole.
 - It warns about thin walls, logos too close to an edge, or parts bigger than the bed.
